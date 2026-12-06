@@ -151,33 +151,10 @@ select{background:var(--bg);border:1px solid var(--line);color:var(--txt);
 import { buildSurface, contours, hypsoColor, hillshade, polyArea, sampleSurface }
   from './assets/js/geom.js';
 import { download } from './assets/js/util.js';
+import { LINEAS, YS, LIBRETA, DUDOSAS, ANCHO, FONDO, BORDE, INTERVALO, proyectoDeLibreta }
+  from './assets/js/libreta.js';
 
-/* ── datos de la libreta ─────────────────────────────────────────────────
-   x: desde el linde derecho → 2,10 m; +4 m; +5,3 m; y el linde izquierdo.
-   y: 0 en la calle, 30 en el fondo. Cotas relativas con el fondo a 0.      */
-const LINEAS = [
-  { n: 'L4', x: 0,     nota: 'linde izquierdo' },
-  { n: 'L3', x: 4.10,  nota: '' },
-  { n: 'L2', x: 9.40,  nota: '' },
-  { n: 'L1', x: 13.40, nota: 'a 2,10 m del linde derecho' },
-];
-const YS = [30, 25, 20, 15, 10, 5, 0];
-const LIBRETA = [
-  [ 0.00,  0.00,  0.00,  0.00],
-  [-0.33, -0.50, -0.50, -0.59],
-  [-0.53, -0.85, -0.82, -0.91],
-  [-0.08, -0.20, -0.57, -0.82],
-  [-0.78, -0.15, -0.19, -0.30],
-  [-0.73, -0.30, -0.18, -0.04],
-  [-0.75, -0.64, -0.35, -0.01],
-];
-// Celdas cuya altura de cuerda implícita no cuadra con el resto de su línea
-const DUDOSAS = new Set(['1,0', '2,0', '3,0', '4,3', '5,3']);
-
-const ANCHO = 15.5, FONDO = 30;
-const BORDE = [{x:0,y:0},{x:ANCHO,y:0},{x:ANCHO,y:FONDO},{x:0,y:FONDO}];
-const INTERVALO = 0.1;
-
+/* ── datos de la libreta: viven en assets/js/libreta.js, que también lee la app ── */
 let Z = LIBRETA.map(f => f.slice());
 let OFF = [0, 0, 0, 0];
 
@@ -709,24 +686,7 @@ ${perfiles.map((p, k) => {
 document.getElementById('informe').addEventListener('click', informe);
 
 document.getElementById('descargar').addEventListener('click', () => {
-  const pts = [];
-  let n = 0;
-  YS.forEach((y, i) => LINEAS.forEach((l, j) => pts.push({
-    id: 'r' + (++n), x: l.x, y, z: Z[i][j],
-    label: `${l.n}·${y}`, type: 'grid', method: 'line', ts: new Date().toISOString(),
-  })));
-  const p = {
-    schema: 1, id: 'navata', name: 'La Navata', place: '',
-    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
-    visitDate: '2026-08-09',
-    notes: 'Levantamiento con cuerda nivelada. Cotas relativas con el fondo a 0. Calle al sur.',
-    anchor: null, boundary: BORDE, boundaryAssumed: null, streetEdge: 0,
-    points: pts, pending: [], trees: [], photos: [],
-    settings: { contourInterval: INTERVALO, gridDx: 4.1, gridDy: 5, gridOrder: 'cols', nLines: 4,
-      metodo: 'cuerda', alturaCuerda: 1, flechaCuerda: 0, refReading: 100, refOffset: 0,
-      res: 0.2, idwPower: 2.2 },
-  };
-  download('la-navata.json', JSON.stringify(p, null, 1), 'application/json');
+  download('la-navata.json', JSON.stringify(proyectoDeLibreta(Z), null, 1), 'application/json');
 });
 
 document.getElementById('selPerfil').innerHTML = LINEAS.map((l, j) =>

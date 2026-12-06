@@ -19,23 +19,37 @@ export function leerVersionCode(cuerpo) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** La versión nueva, si la hay: { disponible, instalado, assetApiUrl, nombre } o null. */
-export async function buscarApk({ repo, token, instalado, buscar = fetch }) {
-  if (!instalado || !token) return null;
+/**
+ * Lo que dice GitHub de la versión: {estado, instalado, disponible?, a?}, con estado
+ * 'nueva' (y en `a` lo que hace falta para bajarla), 'al-dia', 'sin-token' o 'error'.
+ * Distinguir «estás al día» de «no se pudo mirar» es lo que permite decírselo bien.
+ */
+export async function consultarApk({ repo, token, instalado, buscar = fetch }) {
+  if (!token) return { estado: 'sin-token', instalado };
+  if (!instalado) return { estado: 'error', instalado };
   try {
     const r = await buscar(`https://api.github.com/repos/${repo}/releases/tags/${TAG}`, {
       headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' },
     });
-    if (!r.ok) return null;
+    if (!r.ok) return { estado: 'error', instalado };
     const release = await r.json();
     const disponible = leerVersionCode(release.body);
-    if (disponible === null || disponible <= instalado) return null;
+    if (disponible === null) return { estado: 'error', instalado };
+    if (disponible <= instalado) return { estado: 'al-dia', instalado, disponible };
     const apk = (release.assets || []).find(a => a.name.toLowerCase().endsWith('.apk'));
-    if (!apk) return null;
-    return { disponible, instalado, assetApiUrl: apk.url, nombre: release.name?.trim() || `build ${disponible}` };
+    if (!apk) return { estado: 'error', instalado, disponible };
+    return { estado: 'nueva', instalado, disponible,
+      a: { disponible, instalado, assetApiUrl: apk.url, nombre: release.name?.trim() || `build ${disponible}` } };
   } catch {
-    return null;
+    return { estado: 'error', instalado };
   }
+}
+
+/** La versión nueva, si la hay: { disponible, instalado, assetApiUrl, nombre } o null. */
+export async function buscarApk(o) {
+  if (!o.instalado || !o.token) return null;
+  const r = await consultarApk(o);
+  return r.estado === 'nueva' ? r.a : null;
 }
 
 /** Se descarga sola, pero no se insiste con la misma versión antes de seis horas. */
@@ -47,7 +61,7 @@ function leerMarca() {
 }
 
 let aviso = null;
-let mirando = false;
+let enCurso = null;
 
 function descargar(a, token) {
   try { localStorage.setItem(MARCA, JSON.stringify({ version: a.disponible, cuando: Date.now() })); } catch { /* nada */ }
@@ -68,23 +82,39 @@ function mostrar(a, token) {
   aviso.querySelector('button').onclick = () => descargar(a, token);
 }
 
-async function mirar() {
-  if (mirando || !puente()) return;
-  const { repo, token } = config();
-  if (!token) return;
-  mirando = true;
+async function consultarYAvisar() {
   try {
-    const a = await buscarApk({ repo, token, instalado: versionInstalada() });
-    if (!a) return;
-    mostrar(a, token);
-    if (debeDescargarSola(a.disponible)) descargar(a, token);
-  } finally {
-    mirando = false;
+    const { repo, token } = config();
+    const r = await consultarApk({ repo, token, instalado: versionInstalada() });
+    if (r.estado === 'nueva') {
+      mostrar(r.a, token);
+      if (debeDescargarSola(r.a.disponible)) { descargar(r.a, token); r.descargando = true; }
+    }
+    return r;
+  } catch {
+    return { estado: 'error' };
   }
 }
 
-/** Mirar ya (por ejemplo, nada más pegar el token). */
+/** Mira si hay versión nueva; si ya se está mirando, devuelve esa misma consulta. */
+function mirar() {
+  if (!puente()) return Promise.resolve({ estado: 'sin-apk' });
+  if (!enCurso) enCurso = consultarYAvisar().finally(() => { enCurso = null; });
+  return enCurso;
+}
+
+/** Mirar ya (al pegar el token o al tocar «Buscar actualización»): devuelve lo que dice GitHub. */
 export const comprobarApk = () => mirar();
+
+/** Lo que se le dice a quien toca «Buscar actualización» dentro del APK. */
+export function textoComprobacion(r) {
+  if (r?.estado === 'nueva') return r.descargando
+    ? `Hay una versión nueva (build ${r.disponible}): se está descargando`
+    : `Hay una versión nueva (build ${r.disponible}): toca «Actualizar» arriba`;
+  if (r?.estado === 'al-dia') return `Ya tienes la última versión (build ${r.instalado})`;
+  if (r?.estado === 'sin-token') return 'Para ver si hay versión nueva, conecta tu repositorio en la casa: Resumen › Tus datos en GitHub';
+  return 'No se pudo comprobar: ¿estás sin cobertura?';
+}
 
 /** Solo hace algo dentro del APK. */
 export function vigilarApk() {

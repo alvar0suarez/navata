@@ -101,7 +101,9 @@ al aceptar, recargando una única vez. Cambiar los módulos por debajo de una pa
 cargada dejaría la app a medias entre dos versiones, y midiendo en el campo eso no vale.
 
 Se comprueba al volver a la app y desde *Datos ▸ Versión ▸ Buscar actualización*.
-Actualizar no toca los datos medidos.
+Actualizar no toca los datos medidos. En el APK no hay service worker: ese botón mira la
+Release del APK y dice si hay build nuevo, si ya tienes el último o si no pudo mirar
+(sin cobertura o sin el repositorio conectado); al lado de la versión sale el build.
 
 Al publicar una versión hay que cambiar `VERSION` en `sw.js` y `APP_VERSION` en `app.js`,
 que deben coincidir.
@@ -166,6 +168,7 @@ assets/js/
   exporters.js          CSV, GeoJSON, KML, DXF, SVG, OBJ, ZIP
   zip.js                escritor ZIP sin dependencias
   guide.js              metodología de campo
+  libreta.js            el levantamiento del 9 de agosto (28 cotas), para la app y revision.html
 procedimiento.html      material y procedimiento, imprimible
 revision.html           tabla editable de cotas, plano en vivo e informe para enviar
 ```
@@ -184,6 +187,11 @@ tiene las 28 medidas en una tabla editable con el plano recalculándose en vivo,
 depurar las que quedaron dudosas: cada tendido se autocomprueba porque `lectura + cota`
 debe dar la misma altura de cuerda en toda la línea. Pasando el dedo o el ratón por el
 plano se lee la cota interpolada de cualquier punto.
+
+Las 28 cotas viven en `assets/js/libreta.js`, que leen esa página y la app: en
+*Datos ▸ Importar ▸ Tu levantamiento del 9 de agosto* se cargan de un toque (con el
+proyecto vacío, directamente; con algo medido, ofreciendo combinar o sustituir), y con el
+repositorio conectado van a `perfil/topografia.json` al salir de la app.
 
 De ahí sale también el **informe para enviar**: un `.html` de un solo fichero, con el
 plano y los perfiles dentro como imágenes, que se abre con doble clic en cualquier
