@@ -27,13 +27,14 @@ Funciona igual: sin cobertura, con los datos guardados en el propio teléfono y 
 |---|---|
 | **Resumen** | Total todo incluido en tres escenarios (recomendada, contenida y alta), desglose, edificabilidad y ocupación frente a la ordenanza, y próximos pasos. |
 | **Plano** | Estancias por planta (sótano, baja y alta) que se arrastran y estiran con el dedo, ajustadas a 10 cm. Avisa si dos estancias se pisan o si un dormitorio sale estrecho. Las superficies del plano alimentan el presupuesto. |
-| **Calidades** | Cada mejora con Sí, Opcional o No, y lo que cuesta. Lo que marcas «Sí» entra en el presupuesto al momento. |
-| **Presupuesto** | Partida a partida, con cantidad y precio editables en cada escenario, y los supuestos: impuestos, honorarios, licencia, contingencia y normativa. |
+| **Obra** | **Calidades**: cada mejora con Sí, Opcional o No, y lo que cuesta; lo que marcas «Sí» entra en el presupuesto al momento. **Partidas**: el presupuesto partida a partida, con cantidad y precio editables en cada escenario, y los supuestos (impuestos, honorarios, licencia, contingencia y normativa). |
+| **Energía** | Lo que gasta la casa, los coches, el huerto hidropónico del sótano y el clúster de IA, lo que da el tejado mes a mes (hora a hora en un día tipo), la batería, lo que pagas de luz y lo que ahorras, la potencia que hay que contratar y las conclusiones. El tamaño de la teja solar, la batería, los cargadores y el huerto van al presupuesto. |
 | **Pasos** | Lo que hay que ir haciendo, por fases, con estado y notas. |
 
-Las cifras de partida y las fórmulas son las de la hoja de cálculo del proyecto, y `test/casa.test.mjs`
-comprueba que la app da los mismos totales. El modelo está en `assets/js/casa/modelo.js` y el cálculo,
-sin pantalla, en `assets/js/casa/calculo.js`.
+Las cifras de partida y las fórmulas del presupuesto son las de la hoja de cálculo del proyecto, y
+`test/casa.test.mjs` comprueba que la app da los mismos totales (con lo que tenía la hoja: 98 m² de
+teja solar, sin huerto ni cuarto de IA). El modelo está en `assets/js/casa/modelo.js`; el cálculo, sin
+pantalla, en `assets/js/casa/calculo.js` y `assets/js/casa/energia.js` (probado en `test/energia.test.mjs`).
 
 ## La app en el móvil (APK) y tus datos en GitHub
 

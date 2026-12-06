@@ -1,11 +1,13 @@
-// casa.js — la página del proyecto de la casa: resumen, plano, calidades,
-// presupuesto y pasos. Todo se recalcula al momento y se guarda en el teléfono.
+// casa.js — la página del proyecto de la casa: resumen, plano, obra (calidades y
+// partidas), energía y pasos. Todo se recalcula al momento y se guarda en el teléfono.
 
 import { $, $$, toast, download, debounce, esc, today, uid } from '../util.js';
 import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './modelo.js';
 import { presupuesto, comprobaciones, costeCalidad, areaEstancia, fmtEur, fmtN } from './calculo.js';
 import { cargar, guardar, estadoInicial, aJSON, deJSON, mezclar } from './estado.js';
 import { crearPlano } from './plano.js';
+import { energia } from './energia.js';
+import { crearVistaEnergia } from './energia-vista.js';
 import { enApk } from '../nativo.js';
 import { vigilarApk, comprobarApk } from '../actualizacion.js';
 import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
@@ -13,7 +15,10 @@ import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sinc
 
 let s = cargar();
 let r = presupuesto(s);
+let en = null;             // la energía se calcula al pedirla (pesa más que el presupuesto)
+const energiaActual = () => (en ??= energia(s, r));
 let vista = 'resumen';
+let obra = 'calidades';    // la última que miraste de las dos de Obra
 let planta = 'baja';
 let seleccion = null;      // estancia elegida en el plano
 let abierta = null;        // partida abierta en el presupuesto
@@ -39,6 +44,7 @@ const guardarLuego = debounce(() => {
 
 function recalcular() {
   r = presupuesto(s);
+  en = null;
   $('#save-state').classList.add('busy');
   guardarLuego();
   cabecera();
@@ -58,6 +64,7 @@ const casaLocal = {
     seleccion = null;
     guardar(s);
     r = presupuesto(s);
+    en = null;
     pintar();
   },
 };
@@ -146,6 +153,19 @@ function barra(l) {
 }
 
 // ══════════════════ RESUMEN ══════════════════
+function energiaResumen() {
+  const x = energiaActual(), a = x.anual;
+  return `<div class="card">
+      <div class="card-head"><h2>Energía</h2><button class="ghost mini" data-ir="energia">Ver</button></div>
+      <div class="filas">
+        ${fila('Gastarás al año', `${fmtN(a.consumo)} kWh`)}
+        ${fila('Te da el tejado', x.kWp ? `${fmtN(a.produccion)} kWh · ${fmtN(x.kWp, 1)} kWp` : 'sin teja solar')}
+        ${fila('Lo cubre tu tejado', `${Math.round(a.autosuficiencia * 100)} %`)}
+        ${fila('Pagarás de luz', `${fmtEur(a.neto)} al año · ahorras ${fmtEur(x.dinero.ahorro)}`)}
+      </div>
+    </div>`;
+}
+
 function pintarResumen() {
   const e = esc_();
   const t = r.resumen[e];
@@ -181,6 +201,8 @@ function pintarResumen() {
       ${fila('<b>Total</b>', `<b>${fmtEur(t.total)}</b>`)}
     </div></div>
 
+    ${energiaResumen()}
+
     <div class="card">
       <div class="card-head"><h2>Superficies y normativa</h2><button class="ghost mini" data-ir="plano">Ver plano</button></div>
       <div class="filas">
@@ -203,7 +225,9 @@ function pintarResumen() {
 
     <div class="card">
       <h2>Copia de seguridad</h2>
-      <p class="hint">El proyecto se guarda solo en este teléfono, como las cotas del terreno. Guarda una copia de vez en cuando.</p>
+      <p class="hint">${conectado(configPerfil())
+        ? 'Además de en GitHub, puedes guardar el proyecto en un fichero.'
+        : 'El proyecto se guarda solo en este teléfono, como las cotas del terreno. Guarda una copia de vez en cuando.'}</p>
       <div class="btn-row">
         <button class="primary" id="exportar">⬇ Guardar copia (.json)</button>
         <label class="filebtn">⬆ Cargar copia<input type="file" id="importar" accept=".json,application/json" hidden></label>
@@ -253,9 +277,13 @@ $('#resumen').addEventListener('change', async ev => {
 });
 
 // ══════════════════ CALIDADES ══════════════════
+const subObra = () => `<div class="seg seg-sub">${[['calidades', 'Calidades'], ['presupuesto', 'Partidas']].map(([v, t]) =>
+  `<button data-ir="${v}" class="${vista === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+
 function pintarCalidades() {
   const e = esc_();
   $('#calidades').innerHTML = `
+    ${subObra()}
     ${segEscenario()}
     <div class="card fijo">
       <div class="fila"><span>Total con lo que has marcado</span><b class="num">${fmtEur(r.resumen[e].total)}</b></div>
@@ -298,7 +326,7 @@ function editorLinea(l) {
   const p = l.p;
   if (l.porcentaje) return `<div class="pl-edit"><p class="hint">${esc(p.nota)} El porcentaje se cambia en Supuestos.</p></div>`;
   const tocado = s.precios[p.id] || s.cantidades[p.id] !== undefined;
-  const porCalidad = p.calidad || p.id === 'inversor' || p.id === 'rampa';
+  const porCalidad = p.calidad || p.id === 'inversor' || p.id === 'rampa' || p.id === 'bateria';
   return `<div class="pl-edit">
     ${l.manual
       ? `<label>Cantidad (${p.ud})<input type="number" step="any" inputmode="decimal" data-cant="${p.id}" value="${l.cantidad}"></label>`
@@ -369,6 +397,7 @@ function pintarPresupuesto() {
   const e = esc_();
   const t = r.resumen[e];
   $('#presupuesto').innerHTML = `
+    ${subObra()}
     ${segEscenario()}
     <p class="hint">Toca una partida para ver qué incluye y cambiar su cantidad o sus precios.</p>
     ${GRUPOS.map(g => `<div class="card">
@@ -626,6 +655,21 @@ $('#plano-panel').addEventListener('change', ev => {
   refrescarPanel();
 });
 
+// ══════════════════ ENERGÍA ══════════════════
+const vistaEnergia = crearVistaEnergia($('#energia'), {
+  estado: () => s,
+  resultado: energiaActual,
+  toast,
+  cambiar: fn => {
+    const antes = r.resumen[esc_()].total;
+    fn(s);
+    recalcular();
+    const d = r.resumen[esc_()].total - antes;
+    if (Math.abs(d) >= 1) toast(`Presupuesto: ${d > 0 ? '+' : ''}${fmtEur(d)}`, 2200);
+    vistaEnergia.pintar();
+  },
+});
+
 // ══════════════════ NAVEGACIÓN ══════════════════
 function pintar() {
   cabecera();
@@ -633,14 +677,22 @@ function pintar() {
   else if (vista === 'plano') pintarPlano();
   else if (vista === 'calidades') pintarCalidades();
   else if (vista === 'presupuesto') pintarPresupuesto();
+  else if (vista === 'energia') vistaEnergia.pintar();
   else if (vista === 'pasos') pintarPasos();
 }
 
+// Calidades y Partidas viven juntas en la pestaña Obra.
+const pestana = v => (v === 'calidades' || v === 'presupuesto' ? 'obra' : v);
+
 function irA(v) {
+  if (v === 'obra') v = obra;
+  if (pestana(v) === 'obra') obra = v;
+  const cambia = vista !== v;
   vista = v;
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
-  $$('#tabbar .tab').forEach(x => x.classList.toggle('active', x.dataset.view === v));
+  $$('#tabbar .tab').forEach(x => x.classList.toggle('active', x.dataset.view === pestana(v)));
   pintar();
+  if (cambia) $(`#view-${v} .scroll`)?.scrollTo(0, 0);
 }
 
 $('#tabbar').addEventListener('click', ev => {

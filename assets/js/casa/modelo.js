@@ -46,6 +46,60 @@ export const NORMATIVA = {
   anchoMinDormitorio: 2.5,
 };
 
+// La energía: lo que se gasta, lo que da el tejado y cuánto cuesta. Los números
+// de partida son los míos (ver energia.js para el cálculo); todos se cambian en
+// la pestaña Energía. Porcentajes en tanto por uno.
+export const ENERGIA = {
+  solar: {
+    tecnologia: 'mono',   // 'mono' (143 Wp/m²) o 'cigs' (102 Wp/m²)
+    area: null,           // m² de teja solar; null = todo el faldón sur aprovechable
+    inclinacion: 30,      // grados
+    orientacion: 32,      // grados desde el sur: − hacia el este, + hacia el oeste. El fondo de
+                          // la parcela (Catastro) mira al sur-suroeste, 32° hacia el oeste.
+    faldon: 0.6,          // parte del fondo de la casa que cubre el faldón sur (el largo)
+    alero: 0.6,           // m
+    aprovechable: 0.85,   // parte del faldón donde cabe teja solar (bordes, cumbrera, salidas)
+    perdidas: 0.14,       // cables, inversor, suciedad y diferencias entre tejas
+    sombras: 0.03,        // árboles y chimeneas
+    inversor: 15,         // kW: hasta 15, sin permisos de acceso y conexión
+  },
+  bateria: { kwh: 15, reserva: 0.2 },  // la reserva se guarda para los apagones
+  casa: {
+    personas: 4,
+    calefaccion: 30,      // kWh/m²·año de calor que pide la casa (muy bien aislada)
+    refrigeracion: 10,    // kWh/m²·año de frío
+    scop: 4, seer: 5, copAcs: 2.8,
+    electro: 3200,        // electrodomésticos, cocina e iluminación (kWh/año)
+    despacho: 700,        // ordenadores y pantallas
+    siempre: 900,         // ventilación, red, domótica y lo que nunca se apaga
+    climaConSol: true,    // la aerotermia trabaja sobre todo con sol (el suelo guarda el calor)
+    aprovechaCalor: 0.3,  // parte del calor del huerto y del clúster que calienta la casa en invierno
+  },
+  coches: [
+    { activo: true, nombre: 'Coche 1', km: 25000, consumo: 18, enCasa: 0.85, deDia: 0.4 },
+    { activo: true, nombre: 'Coche 2', km: 20000, consumo: 18, enCasa: 0.85, deDia: 0.4 },
+  ],
+  huerto: {
+    hoja: 2, fruto: 1,     // m² de cultivo (sumando todas las alturas)
+    eficacia: 2.8,         // µmol/J de las LED de cultivo
+    clima: 0.3,            // deshumidificar, ventilar y bombear, sobre lo que gastan las luces
+    horario: 'sol',        // 'sol': luces de 6 a 22 · 'noche': de 22 a 14, con la tarifa valle
+    rendHoja: 45, rendFruto: 25,     // kg al año por m²
+    precioHoja: 6, precioFruto: 4,   // €/kg en la tienda
+    comeHoja: 15, comeFruto: 25,     // kg al año por persona
+  },
+  ia: { kw: 1.5, kwMax: 6, uso: 0.3, pue: 1.2, deDia: 0.3 },  // kW de los equipos, ahora y como mucho
+  tarifa: {
+    punta: 0.20, llano: 0.13, valle: 0.10,  // €/kWh sin impuestos (2.0TD, tres periodos)
+    excedentes: 0.06,       // €/kWh que te compensan por lo que viertes
+    bateriaVirtual: false,  // si sí, lo que sobra un mes se guarda para el siguiente
+    impuestos: 0.22,        // IVA (21 %) e impuesto eléctrico
+    potencia: 40,           // €/kW·año sin impuestos
+    publica: 0.45,          // €/kWh en cargadores de la calle
+  },
+  combustible: { precio: 1.48, consumo: 6.5 },  // gasolina 95 (dic. 2026) y L/100 km
+};
+
 export const GRUPOS = [
   { id: 'vivienda', nombre: 'Vivienda sobre rasante', base: 'construida' },
   { id: 'sotano', nombre: 'Sótano y garaje', base: 'sotano' },
@@ -88,17 +142,19 @@ export const PARTIDAS = [
   { id: 'vmc', grupo: 'vivienda', nombre: 'Ventilación con recuperador de calor', ud: 'ud',
     cantidad: 1, precios: [10000, 6000, 12000], calidad: 'vmc',
     nota: 'Doble flujo con filtros y silenciadores; conductos amplios para que no se oiga.' },
-  { id: 'tejaSolar', grupo: 'vivienda', nombre: 'Teja solar en faldón sur (≈14 kWp)', ud: 'm²',
-    cantidad: 98, precios: [290, 240, 300], calidad: 'tejaSolar',
-    nota: 'Teja Borja SOLAR FLAT-5XL: ≈20.000 kWh/año. Precio: sobrecoste frente a la teja plana normal, ya incluida en la envolvente. Contenida: versión CIGS, ≈10 kWp.' },
-  { id: 'inversor', grupo: 'vivienda', nombre: 'Inversor híbrido, batería y respaldo', ud: 'ud',
-    cantidad: 1, precios: [12500, 3500, 18000],
+  { id: 'tejaSolar', grupo: 'vivienda', nombre: 'Teja solar en el faldón sur', ud: 'm²',
+    cantidad: c => c.energia.area, origen: 'Energía (todo el faldón sur o lo que pongas)', precios: [290, 240, 300], calidad: 'tejaSolar',
+    nota: 'Teja Borja SOLAR FLAT-5XL monocristalina, 143 Wp/m². Lo que produce, en Energía. Precio: sobrecoste frente a la teja plana normal, ya incluida en la envolvente. Contenida: versión CIGS, 102 Wp/m².' },
+  { id: 'inversor', grupo: 'vivienda', nombre: 'Inversor híbrido con respaldo', ud: 'ud',
+    cantidad: 1, precios: [3500, 3500, 4500],
     activa: c => c.si('tejaSolar'),
-    // Sin batería queda solo el inversor, que es el precio de Contenida.
-    precio: (c, e, p) => (e === 1 || !c.si('bateria')) ? p[1] : p[e],
-    nota: 'Inversor trifásico de 15 kW como máximo (sin permiso de acceso y conexión), batería de 15 kWh ampliable y respaldo de circuitos críticos. Sin batería queda el inversor; sin teja solar, nada.' },
+    nota: 'Trifásico, de 15 kW como máximo (sin permisos de acceso y conexión), con salida de respaldo para los circuitos críticos. Sin teja solar, nada.' },
+  { id: 'bateria', grupo: 'vivienda', nombre: 'Batería', ud: 'kWh',
+    cantidad: c => c.energia.bateria, origen: 'Energía', precios: [600, 0, 900],
+    activa: c => c.si('tejaSolar') && c.si('bateria'),
+    nota: 'Litio-ferrofosfato de alto voltaje, ampliable por módulos. El tamaño, en Energía. Contenida: sin batería de momento; el inversor ya la admite.' },
   { id: 'cargadores', grupo: 'vivienda', nombre: 'Cargadores de coche eléctrico', ud: 'ud',
-    cantidad: 2, precios: [1500, 900, 2500], calidad: 'cargadores',
+    cantidad: c => c.energia.coches, origen: 'Energía: uno por coche eléctrico', precios: [1500, 900, 2500], calidad: 'cargadores',
     nota: 'Trifásicos de 11 kW con gestión dinámica de potencia y modo solar.' },
   { id: 'electricidad', grupo: 'vivienda', nombre: 'Electricidad, iluminación y red', ud: 'ud',
     cantidad: 1, precios: [32000, 23000, 44000],
@@ -165,6 +221,15 @@ export const PARTIDAS = [
   { id: 'montacoches', grupo: 'sotano', nombre: 'Montacoches (en vez de rampa)', ud: 'ud',
     cantidad: 1, precios: [30000, 25000, 40000], calidad: 'montacoches',
     nota: 'Plataforma con foso y puerta: libera ≈60 m² de jardín y necesita contrato de mantenimiento.' },
+  { id: 'huerto', grupo: 'sotano', nombre: 'Huerto hidropónico: estanterías, canales y luces', ud: 'm²',
+    cantidad: c => c.energia.huerto, origen: 'Energía: m² de cultivo', precios: [350, 250, 550], calidad: 'huerto',
+    nota: 'Canales NFT de PVC (una lámina de agua con nutrientes por las raíces) o aeroponía, en varias alturas, con LED de cultivo, bombas, depósitos y control de pH y conductividad. Precio orientativo por m² de cultivo.' },
+  { id: 'cuartoHuerto', grupo: 'sotano', nombre: 'Cuarto de cultivo: aislamiento, humedad y clima', ud: 'ud',
+    cantidad: 1, precios: [4500, 3000, 7000], calidad: 'huerto',
+    nota: 'Cerrado y aislado, con barrera de vapor, deshumidificador, extracción, desagüe y toma de agua. Mejor junto al garaje que dentro: los coches no quieren humedad.' },
+  { id: 'cuartoIA', grupo: 'sotano', nombre: 'Cuarto de servidores para IA', ud: 'ud',
+    cantidad: 1, precios: [6000, 3500, 10000], calidad: 'cuartoIA',
+    nota: 'Circuitos trifásicos propios con reserva en el cuadro para la potencia máxima que prevés, split inverter dedicado, rack, SAI y fibra hasta el cuadro de red. Los ordenadores no entran.' },
 
   // ── 3 · exterior ──
   { id: 'vallado', grupo: 'exterior', nombre: 'Vallado y puertas de parcela', ud: 'ud',
@@ -190,11 +255,10 @@ export const CALIDADES = [
     porque: 'Con tanto vidrio, el suelo refrescante se queda corto en las olas de calor de Madrid.' },
   { id: 'vmc', nombre: 'Ventilación con recuperador de calor', partida: 'vmc', recomendado: 'si', inicial: 'si',
     porque: 'Aire filtrado sin abrir ventanas (clave para el silencio) y sin perder calor; evita humedad y CO₂ alto en el despacho.' },
-  { id: 'tejaSolar', nombre: 'Teja solar en todo el faldón sur (≈14 kWp)', partida: 'tejaSolar', recomendado: 'si', inicial: 'si',
-    porque: 'Cubre tu consumo futuro con coches, PC y robots. Se paga en unos 13-15 años, frente a 6-8 con placas: la diferencia es la estética.' },
-  { id: 'bateria', nombre: 'Batería de 15 kWh con respaldo', recomendado: 'si', inicial: 'si',
-    coste: (r, e) => { const l = r.linea.inversor; return l.cantidad * (l.precios[e] - l.precios[1]); },
-    porque: 'Por ahorro tarda más de 15 años en pagarse. Compensa por el respaldo en apagones (despacho, red, frigorífico, domótica). Necesita la teja solar.' },
+  { id: 'tejaSolar', nombre: 'Teja solar en el faldón sur', partida: 'tejaSolar', recomendado: 'si', inicial: 'si',
+    porque: 'Cubre buena parte de una casa que gastará mucho: coches, huerto, IA. Cuánto produce y cuánto ahorra, en Energía. Con placas normales se paga antes: la diferencia es la estética.' },
+  { id: 'bateria', nombre: 'Batería con respaldo (el tamaño, en Energía)', partida: 'bateria', recomendado: 'si', inicial: 'si',
+    porque: 'Por ahorro tarda mucho en pagarse. Compensa por el respaldo en apagones (despacho, red, frigorífico, domótica, servidores). Necesita la teja solar.' },
   { id: 'proteccion', nombre: 'Protección solar exterior motorizada', partida: 'proteccion', recomendado: 'si', inicial: 'si',
     porque: 'Sin ella, los ventanales recalientan la casa en verano. Parar el sol por fuera es mucho más eficaz que una cortina.' },
   { id: 'aleros', nombre: 'Aleros o voladizos a sur', incluido: 'Incluido en la estructura', recomendado: 'si', inicial: 'si',
@@ -229,6 +293,11 @@ export const CALIDADES = [
     porque: 'No mejoran el día a día: mejor invertir en envolvente, sol y aire.' },
   { id: 'unidadExterior', nombre: 'Unidad exterior de aerotermia silenciosa', incluido: 'Incluida en la aerotermia', recomendado: 'si', inicial: 'si',
     porque: 'Modelo de bajo ruido, lejos de dormitorios y del vecino: en una urbanización tranquila se nota.' },
+  { id: 'huerto', nombre: 'Huerto hidropónico en el sótano', recomendado: 'si', inicial: 'si',
+    coste: (r, e) => r.linea.huerto.cantidad * r.linea.huerto.efectivo[e] + r.linea.cuartoHuerto.efectivo[e],
+    porque: 'Verdura de hoja todo el año a un paso de la cocina. Gasta mucha luz: en Energía ves cuántos m² necesitas para lo que coméis y lo que cuesta cada kilo.' },
+  { id: 'cuartoIA', nombre: 'Cuarto de servidores para IA', partida: 'cuartoIA', recomendado: 'si', inicial: 'si',
+    porque: 'Preparado en obra cuesta poco: circuitos con reserva, frío y tubos. Hacerlo después obliga a abrir paredes y cambiar el cuadro.' },
 ];
 
 // Tipos de estancia, para colores y comprobaciones del plano.
@@ -254,8 +323,9 @@ export const PLANO = {
       e('s2', 'Instalaciones', 'servicio', 6, 0, 4, 2.5),
       e('s3', 'Lavandería y tendedero', 'servicio', 6, 2.5, 4, 2.5),
       e('s4', 'Escalera y vestíbulo', 'circulacion', 6, 5, 4.8, 2.5),
-      e('s5', 'Bodega / trastero', 'servicio', 10, 0, 1.6, 5),
-      e('s6', 'Sala polivalente / gimnasio', 'estar', 11.6, 0, 5.2, 7.5),
+      e('s5', 'Servidores (IA)', 'servicio', 10, 0, 1.6, 5),
+      e('s6', 'Gimnasio', 'estar', 11.6, 0, 5.2, 4),
+      e('s7', 'Cuarto de cultivo (huerto)', 'servicio', 11.6, 4, 5.2, 3.5),
     ] },
     { id: 'baja', nombre: 'Planta baja', estancias: [
       e('b1', 'Salón (doble altura)', 'estar', 0, 0, 6, 7.5),
@@ -306,6 +376,8 @@ export const PASOS = [
       detalle: 'Proyecto básico, de ejecución y dirección de obra. Algunos fabricantes incluyen parte.' },
     { id: 'anteproyecto', titulo: 'Anteproyecto',
       detalle: 'Encaje en la parcela, cubierta a dos aguas con faldón sur largo para la teja solar.' },
+    { id: 'energia', titulo: 'Cerrar la energía: tejado, batería, huerto e IA',
+      detalle: 'En Energía: cuánto gastas, cuánto da el tejado y qué potencia contratar. Al instalador, el cuadro con reserva para el clúster y el huerto, y tubos libres del tejado al cuarto de instalaciones.' },
   ] },
   { fase: 'Financiación', pasos: [
     { id: 'hipoteca', titulo: 'Hipoteca de autopromotor',
