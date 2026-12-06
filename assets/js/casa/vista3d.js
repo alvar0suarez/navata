@@ -12,12 +12,15 @@
 // cuando se abre el 3D, no antes: pesa más que el resto de la app junta.
 
 import * as T from '../../vendor/three-navata.js';
+import { azar, lienzo, textura, ruido, L2T, caja, Cubos, letrero } from './tres.js';
 import { enParcela } from './calculo.js';
-import { volumenDe, muroConHuecos, puertaDe, enFachada, deUV, claseDe } from './volumen.js';
+import { volumenDe, muroConHuecos, puertaDe, enFachada, deUV, claseDe, envolventeVecina, vecinosDe, ESTADOS_VECINA } from './volumen.js';
+import { arbolesDeFoto } from './arboleda.js';
 import { solA, rumboLargo, MES } from './parcela.js';
 import { patronesDe } from './patrones.js';
 import { traerEntorno, pedirTexto, tieneEntorno, ortofoto, arbolesDe } from './entorno.js';
 import { esc } from '../util.js';
+import { levantarDentro, crearPaseo } from './recorrido.js';
 
 const f1 = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
 const f2 = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
@@ -36,34 +39,6 @@ const DIAS = [{ id: '12-21', nombre: '21 dic', mes: 12, dia: 21 }, { id: '3-21',
 
 // ══════════════════ TEXTURAS (dibujadas, sin ficheros) ══════════════════
 
-function azar(semilla) {
-  let s = semilla >>> 0;
-  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
-}
-function lienzo(w, h, pintar) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  pintar(c.getContext('2d'), w, h);
-  return c;
-}
-/** Una textura que se repite cada `metros` (las UV van en metros). */
-function textura(c, mx, my = mx) {
-  const t = new T.CanvasTexture(c);
-  t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.repeat.set(1 / mx, 1 / my);
-  t.colorSpace = T.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-function ruido(ctx, w, h, base, amp, n, semilla, tam = 2) {
-  ctx.fillStyle = base; ctx.fillRect(0, 0, w, h);
-  const r = azar(semilla);
-  for (let i = 0; i < n; i++) {
-    const v = (r() - 0.5) * amp;
-    ctx.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`;
-    ctx.fillRect(r() * w, r() * h, tam + r() * tam, tam + r() * tam);
-  }
-}
 
 function texturas() {
   const tx = {};
@@ -153,20 +128,6 @@ function texturas() {
 
 // ══════════════════ GEOMETRÍA ══════════════════
 
-const L2T = (p, z = 0) => new T.Vector3(p[0], z, -p[1]);   // local [x este, y norte] + z → three
-
-/** Una caja con las UV en metros (y desplazadas, para que la textura siga de una pieza a otra). */
-function caja(w, h, d, u0 = 0, v0 = 0) {
-  const g = new T.BoxGeometry(w, h, d);
-  const uv = g.attributes.uv;
-  const tam = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-  for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) {
-    const k = f * 4 + i;
-    uv.setXY(k, uv.getX(k) * tam[f][0] + (f >= 4 ? u0 : 0), uv.getY(k) * tam[f][1] + (f >= 4 || f < 2 ? v0 : 0));
-  }
-  return g.toNonIndexed();
-}
-
 /** El marco de una fachada: a lo largo (ex), arriba (ey) y hacia fuera (ez). */
 function marco(c, f) {
   const fa = c.fachadas[f];
@@ -243,44 +204,6 @@ function tira(p, q, w, z0, z1) {
   return g;
 }
 
-/** Junta geometrías por material en una sola malla cada una. */
-class Cubos {
-  constructor() { this.m = new Map(); }
-  add(mat, g) { if (!g) return; if (!this.m.has(mat)) this.m.set(mat, []); this.m.get(mat).push(g); }
-  mallas({ sombra = true, recibe = true } = {}) {
-    const out = [];
-    for (const [mat, gs] of this.m) {
-      const g = gs.length === 1 ? gs[0] : T.mergeGeometries(gs.map(x => (x.index ? x.toNonIndexed() : x)), false);
-      if (!g) continue;
-      const malla = new T.Mesh(g, mat);
-      malla.castShadow = sombra; malla.receiveShadow = recibe;
-      out.push(malla);
-    }
-    return out;
-  }
-}
-
-/** Un letrero que siempre mira a la cámara y mide lo mismo en pantalla. */
-function letrero(texto, { tam = 0.045, fondo = 'rgba(14,19,25,.82)', color = '#fff', borde = null, encima = true } = {}) {
-  const c = lienzo(8, 8, () => {});
-  const ctx = c.getContext('2d');
-  const fuente = '600 40px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.font = fuente;
-  const w = Math.ceil(ctx.measureText(texto).width) + 36, h = 60;
-  c.width = w; c.height = h;
-  ctx.font = fuente;
-  ctx.fillStyle = fondo;
-  ctx.beginPath(); ctx.roundRect(0, 0, w, h, 18); ctx.fill();
-  if (borde) { ctx.strokeStyle = borde; ctx.lineWidth = 4; ctx.stroke(); }
-  ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(texto, 18, h / 2 + 1);
-  const tex = new T.CanvasTexture(c);
-  tex.colorSpace = T.SRGBColorSpace;
-  const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: !encima, depthWrite: false, sizeAttenuation: false, transparent: true }));
-  sp.scale.set(tam * w / h, tam, 1);
-  sp.renderOrder = 20;
-  return sp;
-}
-
 /** Una línea de cota entre dos puntos locales (a la altura z), con sus remates. */
 function cota(p, q, z, mat) {
   const d = [q[0] - p[0], q[1] - p[1]];
@@ -302,7 +225,7 @@ function materiales(tx) {
     revoco: M({ map: tx.revoco, roughness: 0.92, envMapIntensity: 0.55 }),
     granito: M({ map: tx.granito, roughness: 0.78, envMapIntensity: 0.55 }),
     carpinteria: M({ color: 0x2a2e33, roughness: 0.45, metalness: 0.5 }),
-    vidrio: M({ color: 0x7d92a3, roughness: 0.04, metalness: 0.88, envMapIntensity: 1.0 }),
+    vidrio: new T.MeshStandardMaterial({ color: 0x8fa9bb, roughness: 0.03, metalness: 0.15, envMapIntensity: 1.6, transparent: true, opacity: 0.32, depthWrite: false }),
     madera: M({ map: tx.madera, roughness: 0.62 }),
     teja: M({ map: tx.teja, roughness: 0.78 }),
     solar: M({ map: tx.solar, roughness: 0.22, metalness: 0.55, envMapIntensity: 1.2 }),
@@ -330,6 +253,9 @@ function materiales(tx) {
     },
     cota: new T.LineBasicMaterial({ color: 0xffc94d }),
     retranqueo: new T.LineDashedMaterial({ color: 0xffffff, dashSize: 0.6, gapSize: 0.4, transparent: true, opacity: 0.7 }),
+    linde: new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }),
+    envolvente: new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false, roughness: 1, side: T.DoubleSide }),
+    envolventeBorde: new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }),
     amarillo: new T.LineBasicMaterial({ color: 0xf2c230 }),
   };
 }
@@ -554,7 +480,7 @@ function levantar(s, vol, mat) {
     for (const x of vb.mallas({ sombra: false })) capas.vecinos.add(x);
     // las lindes de las parcelas de alrededor, como murete bajo (sin repetir las compartidas)
     const vistas = new Set();
-    const lindes = new Cubos();
+    const lindes = [];
     for (const p of cat.entorno.parcelas || []) {
       const pts = p.pts.map(q => g.aLocal(q));
       for (let i = 0; i < pts.length; i++) {
@@ -564,13 +490,44 @@ function levantar(s, vol, mat) {
         vistas.add(k);
         const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
         if (Math.hypot(m[0], m[1]) > 130 || g.lados.some(l => Math.abs(-((m[0] - l.a[0]) * l.fuera[0] + (m[1] - l.a[1]) * l.fuera[1])) < 0.3 && dentroDe([m[0] - l.fuera[0] * 0.5, m[1] - l.fuera[1] * 0.5], g.pts))) continue;
-        lindes.add(mat.vecinoMuro, tira(a, b, 0.25, 0, 0.6));
+        lindes.push(L2T(a, 0.06), L2T(b, 0.06));
       }
     }
-    for (const x of lindes.mallas()) capas.vecinos.add(x);
+    if (lindes.length) capas.vecinos.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(lindes), mat.linde));
+    // Lo que se sabe de cada parcela de al lado: qué es y, si se va a construir, dónde se podría
+    const ve = vecinosDe(s);
+    for (const p of cat.entorno.parcelas || []) {
+      const v = ve[p.ref];
+      if (!v) continue;
+      const pts = p.pts.map(q => g.aLocal(q));
+      const est = ESTADOS_VECINA[v.estado];
+      const cx = pts.reduce((t, q) => t + q[0], 0) / pts.length, cy = pts.reduce((t, q) => t + q[1], 0) / pts.length;
+      const sp = letrero(`${v.etiqueta ? v.etiqueta + ': ' : ''}${est.titulo} · ${est.texto}`, { tam: 0.034, fondo: est.construir ? 'rgba(14,19,25,.78)' : 'rgba(40,90,40,.85)', encima: false });
+      sp.position.copy(L2T([cx, cy], est.construir ? 8.2 : 4));
+      capas.vecinos.add(sp);
+      if (!est.construir) continue;
+      const env = envolventeVecina(s, g, pts);
+      if (!env) continue;
+      const sh = new T.Shape(env.pts.map(q => new T.Vector2(q[0], q[1])));
+      const geo = new T.ExtrudeGeometry(sh, { depth: env.alto, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      const malla = new T.Mesh(geo, mat.envolvente);
+      malla.renderOrder = 5;
+      capas.vecinos.add(malla);
+      const borde = new T.LineSegments(new T.EdgesGeometry(geo), mat.envolventeBorde);
+      capas.vecinos.add(borde);
+      vecinos++;
+    }
   }
   // Los árboles que se saben (Street View, la topografía o puestos a mano).
-  const arboles = arbolesDe(s);
+  const casaPoli = c.esquinas.map(e => e.slice());
+  const cercaDeCasa = q => dentroDe(q, casaPoli) || casaPoli.some((e, i) => {
+    const f = casaPoli[(i + 1) % 4], d = [f[0] - e[0], f[1] - e[1]], L2 = d[0] * d[0] + d[1] * d[1];
+    const t = Math.max(0, Math.min(1, ((q[0] - e[0]) * d[0] + (q[1] - e[1]) * d[1]) / L2));
+    return Math.hypot(q[0] - e[0] - t * d[0], q[1] - e[1] - t * d[1]) < 1.2;
+  });
+  const deFoto = (cat?.entorno?.arboles?.lista || []).map(a => ({ e: a.e, n: a.n, alto: a.h, copa: 2 * a.r, tipo: a.tipo === 'pino' ? 'pino' : 'frondoso' }));
+  const arboles = [...arbolesDe(s), ...deFoto].filter(a => !cercaDeCasa(g.aLocal([a.e, a.n])));
   if (arboles.length) {
     const hojas = new Cubos(), troncos = new Cubos();
     const bola = (rx, ry, rz, x, y, z) => { const b = new T.SphereGeometry(1, 9, 7); b.scale(rx, ry, rz); b.translate(x, y, z); return b; };
@@ -641,7 +598,7 @@ function levantar(s, vol, mat) {
   for (const x of fuera.mallas({ sombra: false })) raiz.add(x);
   for (const x of deCalle.mallas({ sombra: false })) calle.add(x);
   for (const x of valla.mallas()) capas.valla.add(x);
-  return { raiz, capas, calle, vecinos, arboles: arboles.length };
+  return { raiz, capas, calle, vecinos, arboles: arboles.length, arbolesFoto: deFoto.length };
 }
 
 // ══════════════════ LA VISTA ══════════════════
@@ -662,6 +619,9 @@ export function crearVista3d(o) {
   let tx = null, mat = null, obra = null, clave = '', vol = null, activo = false, raf = 0, sucio = true;
   let anim = null, fotos = 0, trayendo = false, intentoEntorno = false;
   let aerea = null, aereaClave = '', pidiendoAerea = false; // la foto aérea del IGN, en el suelo
+  let aereaImg = null, aereaRecuadro = null;
+  let dentro = null, paseo = null, luzDentro = null, ultimo = 0;  // la casa por dentro y andar por ella
+  let plantaPaseo = 'baja';
 
   function montar() {
     if (renderer) return true;
@@ -739,16 +699,25 @@ export function crearVista3d(o) {
     if (obra) { scene.remove(obra.raiz); obra.raiz.traverse(x => { x.geometry?.dispose?.(); if (x.isSprite) { x.material.map?.dispose(); x.material.dispose(); } }); obra = null; }
     vol = volumenDe(s, enParcela(s));
     contenedor.dataset.verify = 'vista3d';
+    contenedor.dataset.modo ??= 'fuera';
     if (!vol) { contenedor.dataset.listo = '0'; return; }
     obra = levantar(s, vol, mat);
+    // por dentro: tabiques, muebles, escalera… (se ven también por las ventanas)
+    dentro = levantarDentro(s, vol);
+    obra.raiz.add(dentro.grupo);
+    obra.capas.tejado.add(dentro.techoAlto);
     scene.add(obra.raiz);
+    if (paseo) paseo.rehacer(dentro);
+    else paseo = crearPaseo({ contenedor, camera, controles, dentro, avisar: y => { plantaPaseo = y.planta; marcarPaseo(y); } });
     aplicarCapas();
     ponerAerea();
+    // los árboles se estiman cuando ya hay foto y edificios (lo que llegue antes, espera)
+    if (aereaImg) setTimeout(() => estimarArboles(aereaImg, aereaRecuadro), 0);
     const centro = L2T(vol.c.esquinas.reduce((t, e) => [t[0] + e[0] / 4, t[1] + e[1] / 4], [0, 0]), 0);
     sol.target.position.copy(centro);
     Object.assign(contenedor.dataset, {
       huecos: vol.huecos.length, cancelas: vol.accesos.cancelas.length, cumbrera: vol.tejado.cumbrera,
-      puerta: puertaDe(vol.huecos)?.f ?? '', vecinos: obra.vecinos, arboles: obra.arboles, listo: '1',
+      puerta: puertaDe(vol.huecos)?.f ?? '', vecinos: obra.vecinos, arboles: obra.arboles, arbolesFoto: obra.arbolesFoto, listo: '1',
     });
     ponerSol();
     if (!camera.userData.colocada) { irA(ver.vista, false); camera.userData.colocada = true; }
@@ -763,6 +732,37 @@ export function crearVista3d(o) {
     if (aerea) aerea.visible = !!ver.capas.foto;
     obra.calle.visible = !conFoto;
     sucio = true;
+  }
+
+  /**
+   * Los árboles de alrededor, estimados de la foto aérea (arboleda.js): una vez por foto. Se
+   * guardan con lo del Catastro, en el proyecto: así se ven también en tus fotos y en el repositorio.
+   */
+  function estimarArboles(img, b) {
+    const s = o.estado();
+    const cat = s.parcela?.catastro;
+    if (!cat?.entorno || (cat.entorno.arboles && cat.entorno.arboles.recuadro?.join() === b.join())) return;
+    try {
+      const px = 640;
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = px;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, px, px);
+      const datos = ctx.getImageData(0, 0, px, px).data;
+      const enEdificio = (e, n) => (cat.entorno.edificios || []).some(x => {
+        let d = false;
+        const q = x.pts;
+        for (let i = 0, j = q.length - 1; i < q.length; j = i++)
+          if ((q[i][1] > n) !== (q[j][1] > n) && e < (q[j][0] - q[i][0]) * (n - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) d = !d;
+        return d;
+      });
+      const lista = arbolesDeFoto(datos, px, px, b, { fuera: enEdificio });
+      o.cambiar(x => {
+        const c2 = x.parcela.catastro;
+        x.parcela = { ...x.parcela, catastro: { ...c2, entorno: { ...c2.entorno, arboles: { fecha: new Date().toISOString().slice(0, 10), recuadro: b,
+          fuente: 'Estimados de la foto aérea del IGN (PNOA)', lista } } } };
+      });
+    } catch { /* sin árboles: la foto sigue en el suelo */ }
   }
 
   /** La foto aérea del IGN en el suelo, si se puede traer (se guarda en el teléfono). */
@@ -792,9 +792,11 @@ export function crearVista3d(o) {
       aerea.receiveShadow = true;
       aereaClave = k;
       scene.add(aerea);
+      aereaImg = img; aereaRecuadro = b;
       contenedor.dataset.ortofoto = '1';
       aplicarCapas();
       pintarPanel();
+      estimarArboles(img, b);
     } catch {
       contenedor.dataset.ortofoto = '0';
     } finally {
@@ -866,6 +868,7 @@ export function crearVista3d(o) {
     const b = contenedor.querySelector('.v3-norte i');
     if (!b) return;
     const d = controles.target.clone().sub(camera.position);
+    if (paseo?.activo()) camera.getWorldDirection(d);
     const az = Math.atan2(d.x, -d.z) * 180 / Math.PI;
     const vertical = Math.abs(d.y) > 0.98 * d.length();
     b.parentElement.style.transform = `rotate(${vertical ? 0 : -az}deg)`;
@@ -874,8 +877,11 @@ export function crearVista3d(o) {
   function bucle(t) {
     if (!activo) return;
     raf = requestAnimationFrame(bucle);
-    const movido = animar(t || performance.now());
-    const cambio = controles.update();
+    const ahora = t || performance.now();
+    const dt = Math.min(0.1, (ahora - (ultimo || ahora)) / 1000);
+    ultimo = ahora;
+    const movido = animar(ahora);
+    const cambio = paseo?.activo() ? paseo.paso(dt) : controles.update();
     if (movido || cambio || sucio) {
       renderer.render(scene, camera);
       brujula();
@@ -925,12 +931,61 @@ export function crearVista3d(o) {
     }
   }
 
+  /** Entrar en la casa: por la puerta, o a asomarse a la ventana de una estancia. */
+  function entrarEn(idEstancia = null) {
+    if (!dentro) return;
+    const ms = dentro.miradores;
+    const mi = idEstancia ? ms.find(m => m.id === idEstancia)
+      : ms.find(m => m.planta === 'baja' && claseDe(o.estado().plano.plantas.find(p => p.id === 'baja').estancias.find(e => e.id === m.id) || {}) === 'recibidor') || ms.find(m => m.planta === 'baja');
+    if (!mi) return;
+    if (!paseo.activo()) {
+      luzDentro ??= new T.AmbientLight(0xfff4e6, 0.45);
+      scene.add(luzDentro);
+      renderer.toneMappingExposure = 0.75;
+    }
+    anim = null;
+    obra?.raiz.traverse(x => { if (x.isSprite) x.visible = false; });
+    paseo.entrar(mi);
+    contenedor.dataset.estancia = mi.id;
+    sucio = true;
+    pintarPanel();
+  }
+  function salirDeCasa() {
+    if (!paseo?.activo()) return;
+    paseo.salir();
+    obra?.raiz.traverse(x => { if (x.isSprite) x.visible = true; });
+    if (luzDentro) scene.remove(luzDentro);
+    renderer.toneMappingExposure = 0.62;
+    sucio = true;
+    pintarPanel();
+  }
+  function marcarPaseo(y) {
+    const s = o.estado();
+    const e = s.plano.plantas.find(p => p.id === y.planta)?.estancias.find(x => y.x >= x.x && y.x <= x.x + x.w && y.y >= x.y && y.y <= x.y + x.h);
+    contenedor.dataset.estancia = e?.id ?? '';
+    const txt = panel.querySelector('[data-v3-aqui]');
+    if (txt) txt.textContent = e ? e.nombre : 'Fuera';
+  }
+
   function marcarVista() {
     for (const b of panel.querySelectorAll('[data-v3-vista]')) b.classList.toggle('on', b.dataset.v3Vista === ver.vista);
   }
 
   function pintarPanel() {
     const s = o.estado();
+    if (vol && paseo?.activo()) {
+      const plantas = s.plano.plantas.filter(p => p.estancias.length);
+      const ms = dentro.miradores.filter(m => m.planta === plantaPaseo);
+      const aqui = contenedor.dataset.estancia;
+      panel.innerHTML = `<div class="v3" data-verify="v3-panel">
+        <div class="v3-dentro-cab"><b data-v3-aqui>${esc(s.plano.plantas.find(p => p.id === plantaPaseo)?.estancias.find(e => e.id === aqui)?.nombre || '')}</b>
+          <button class="ghost" data-v3-salir>Salir de la casa</button></div>
+        <div class="seg">${plantas.map(p => `<button data-v3-planta="${p.id}" class="${p.id === plantaPaseo ? 'on' : ''}">${esc(p.nombre.replace(/^Planta /, ''))}</button>`).join('')}</div>
+        <div class="v3-estancias">${ms.map(m => `<button class="chip${m.id === aqui ? ' on' : ''}" data-v3-ir="${m.id}">${m.ventana ? '🪟 ' : ''}${esc(m.nombre)}</button>`).join('')}</div>
+        <p class="hint">Con un dedo a la izquierda de la imagen andas y con otro a la derecha miras alrededor. Toca una estancia para ir a ella y asomarte a su ventana. Los tabiques, las puertas y los muebles son un primer tanteo.</p>
+      </div>`;
+      return;
+    }
     if (!vol) {
       panel.innerHTML = `<div class="v3" data-verify="v3-panel"><p class="hint">Para levantar la casa en su sitio hace falta la forma de la parcela (Plano › Parcela).</p></div>`;
       return;
@@ -951,11 +1006,14 @@ export function crearVista3d(o) {
       tieneEntorno(s.parcela?.catastro)
         ? `Las casas de alrededor son las del Catastro (${(ent.edificios || []).filter(e => e.p > 0).length} edificios con sus plantas, ${ent.fecha}).`
         : 'Aún sin las casas de alrededor: el botón las trae del Catastro (su huella y sus plantas).',
-      arbolesDe(s).length ? `${arbolesDe(s).length} árboles de alrededor, con su altura y su copa.` : '',
+      arbolesDe(s).length ? `${arbolesDe(s).length} árboles situados a mano, con su altura y su copa.` : '',
+      obra?.arbolesFoto ? `${obra.arbolesFoto} árboles estimados de la foto aérea (las manchas verdes oscuras, con una altura aproximada): dan las masas que tapan o abren las vistas.` : '',
+      Object.keys(vecinosDe(s)).length ? 'En las parcelas que se van a construir, en blanco transparente, dónde se podría levantar una casa con la misma ordenanza (a 4 m de la calle y 3 de los lados, hasta 6,40 m de cornisa).' : '',
       aerea ? 'En el suelo, la foto aérea del IGN (PNOA): la calle, los jardines y las copas de los árboles, como son.'
         : contenedor.dataset.ortofoto === '0' ? 'La foto aérea del IGN no se ha podido traer (hace falta conexión; en el navegador, el IGN no la deja leer).' : '',
     ].filter(Boolean);
     panel.innerHTML = `<div class="v3" data-verify="v3-panel">
+      <button class="primary v3-entrar" data-v3-entrar>🚶 Entrar en la casa</button>
       <div class="seg v3-vistas" role="group" aria-label="Desde dónde mirar">${VISTAS.map(v => `<button data-v3-vista="${v.id}" class="${v.id === ver.vista ? 'on' : ''}">${v.nombre}</button>`).join('')}</div>
       <div class="v3-sol">
         <div class="seg">${DIAS.map(d => `<button data-v3-dia="${d.id}" class="${d.mes === ver.mes && d.dia === ver.dia ? 'on' : ''}">${d.nombre}</button>`).join('')}<button data-v3-dia="hoy" class="${ver.mes === hoy.getMonth() + 1 && ver.dia === hoy.getDate() ? 'on' : ''}">Hoy</button></div>
@@ -974,7 +1032,18 @@ export function crearVista3d(o) {
     if (!activo) return;
     const t = ev.target.closest('button');
     if (!t) return;
-    if (t.dataset.v3Vista) { irA(t.dataset.v3Vista); return; }
+    if ('v3Entrar' in t.dataset) { entrarEn(); return; }
+    if ('v3Salir' in t.dataset) { salirDeCasa(); return; }
+    if (t.dataset.v3Ir) { entrarEn(t.dataset.v3Ir); return; }
+    if (t.dataset.v3Planta) {
+      const ms = dentro.miradores.filter(m => m.planta === t.dataset.v3Planta);
+      const s = o.estado();
+      const esc_ = ms.find(m => claseDe(s.plano.plantas.find(p => p.id === m.planta).estancias.find(e => e.id === m.id)) === 'escalera');
+      plantaPaseo = t.dataset.v3Planta;
+      entrarEn((esc_ || ms[0])?.id);
+      return;
+    }
+    if (t.dataset.v3Vista) { salirDeCasa(); irA(t.dataset.v3Vista); return; }
     if (t.dataset.v3Dia) {
       const d = t.dataset.v3Dia === 'hoy' ? { mes: hoy.getMonth() + 1, dia: hoy.getDate() } : DIAS.find(x => x.id === t.dataset.v3Dia);
       ver.mes = d.mes; ver.dia = d.dia;
@@ -1008,11 +1077,12 @@ export function crearVista3d(o) {
       }
     },
     activar(on) {
+      if (!on) salirDeCasa();
       activo = !!on && !!renderer;
       cancelAnimationFrame(raf);
       if (activo) { medir(); raf = requestAnimationFrame(bucle); }
     },
-    irA, foto,
+    irA, foto, entrarEn, salirDeCasa,
     estado: () => ({ ...ver, listo: !!vol }),
   };
 }

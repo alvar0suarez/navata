@@ -16,7 +16,7 @@
 // parcela.js (metros, x al este, y al norte). La altura, z, desde el terreno, que se
 // supone llano mientras no haya topografía.
 
-import { normativaDe, parcelaDe } from './parcela.js';
+import { normativaDe, parcelaDe, geometria, edificable } from './parcela.js';
 
 const r2 = v => Math.round(v * 100) / 100;
 const rad = g => g * Math.PI / 180;
@@ -404,3 +404,65 @@ export function volumenDe(s, ep) {
   return { g, c, t, alt, huecos, tejado: tej, accesos: acc, cotas: cotasDe(s, g, c, tej), vistas: vistasDe(g, c, acc, alt),
     sol: parcelaDe(s).sol };
 }
+
+// ══════════════════ LO QUE SE PUEDE CONSTRUIR AL LADO ══════════════════
+
+/** Quita los vértices casi alineados y los lados muy cortos (el Catastro los trae a veces). */
+export function simplificar(pts, grados = 6, minimo = 0.4) {
+  let p = pts.slice();
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
+    const out = [];
+    for (let i = 0; i < p.length; i++) {
+      const a = p[(i + p.length - 1) % p.length], b = p[i], c = p[(i + 1) % p.length];
+      const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]];
+      const lu = Math.hypot(...u), lv = Math.hypot(...v);
+      if (lu < minimo) continue;
+      const giro = Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) * 180 / Math.PI;
+      if (lv > 1e-9 && giro < grados) continue;
+      out.push(b);
+    }
+    if (out.length < 3 || out.length === p.length) break;
+    p = out;
+  }
+  return p;
+}
+
+/**
+ * Dónde se podría construir en una parcela de al lado con la misma ordenanza: su
+ * parcela metida los retranqueos (a la calle, la que da a la tuya; a los lados y al
+ * fondo), en coordenadas locales, y hasta qué altura. `pts`: sus vértices en locales.
+ * null si la parcela no tiene forma de parcela (no se sabe dónde está su calle).
+ */
+export function envolventeVecina(s, g, pts) {
+  const n = normativaDe(s);
+  const p = simplificar(pts);
+  if (p.length < 3) return null;
+  const cx = p.reduce((t, q) => t + q[0], 0) / p.length, cy = p.reduce((t, q) => t + q[1], 0) / p.length;
+  // su calle: el lado más cerca de la línea de tu calle
+  const l = g.calle, dir = [(l.b[0] - l.a[0]) / l.largo, (l.b[1] - l.a[1]) / l.largo];
+  const enCalle = q => { const t = (q[0] - l.a[0]) * dir[0] + (q[1] - l.a[1]) * dir[1]; return [l.a[0] + dir[0] * t, l.a[1] + dir[1] * t]; };
+  const centro = [cx, cy];
+  const entrada = enCalle(centro);
+  const lejos = Math.hypot(entrada[0] - cx, entrada[1] - cy);
+  if (lejos > 60) return null;
+  try {
+    const g2 = geometria({ vertices: p, entrada, convergencia: 0 });
+    const ed = edificable(g2, { calle: n.retCalle, lindero: n.retLindero, fondo: n.retFondo });
+    if (ed.some(q => !q || !Number.isFinite(q[0]))) return null;
+    const vuelta = ed.map(q => [r2(q[0] + cx), r2(q[1] + cy)]);
+    return { pts: vuelta, alto: alturasDe(s).cornisa, area: r2(Math.abs(vuelta.reduce((t, q, i) => { const w = vuelta[(i + 1) % vuelta.length]; return t + q[0] * w[1] - w[0] * q[1]; }, 0) / 2)) };
+  } catch {
+    return null;
+  }
+}
+
+/** Lo que se sabe de cada parcela de al lado (lo cuenta el dueño): {ref → {estado, nota, etiqueta}}. */
+export const ESTADOS_VECINA = {
+  parque: { titulo: 'parque', construir: false, texto: 'no se construirá' },
+  propietaria: { titulo: 'de la propietaria', construir: true, texto: 'quizá dentro de 15 o 20 años' },
+  vendida: { titulo: 'vendida', construir: true, texto: 'se hará una casa' },
+  venta: { titulo: 'a la venta', construir: true, texto: 'se podrá construir' },
+};
+export const vecinosDe = s => Object.fromEntries((Array.isArray(s.parcela?.vecinos) ? s.parcela.vecinos : [])
+  .filter(v => v && v.ref && ESTADOS_VECINA[v.estado]).map(v => [v.ref, v]));
+

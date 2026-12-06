@@ -337,3 +337,17 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .deseos li span{flex:1}
 .deseos li button{padding:4px 8px;font-size:12px}
 .dist-nota{width:100%;box-sizing:border-box;margin-top:6px;font:inherit;font-size:13px;resize:vertical;min-height:2.6em}
+
+/* ── por dentro: andar y mirar ── */
+.v3-entrar{width:100%;padding:11px;font-size:15px}
+.v3-dentro-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:15px}
+.v3-estancias{display:flex;gap:6px;flex-wrap:wrap}
+.v3-estancias .chip{flex-direction:row;padding:6px 10px;font-size:12.5px}
+.v3-mando{position:absolute;inset:0;pointer-events:none}
+.v3-mando[hidden]{display:none}
+.v3-mando>span{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font:600 12px system-ui,sans-serif;color:#fff;
+  background:rgba(12,17,23,.55);padding:5px 10px;border-radius:12px;white-space:nowrap}
+.v3-palanca{position:absolute;left:18%;top:72%;width:96px;height:96px;margin:-48px 0 0 -48px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.55);background:rgba(12,17,23,.25);opacity:.55}
+.v3-palanca.on{opacity:1}
+.v3-palanca i{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(255,255,255,.8)}

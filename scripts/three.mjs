@@ -1,13 +1,15 @@
 // Genera assets/vendor/three-navata.js: three.js con solo lo que usa la vista 3D, en un
 // único fichero que el navegador carga sin más (sin import maps ni dependencias).
-// Lee los «T.algo» de assets/js/casa/vista3d.js, así que basta con volver a lanzarlo
-// cuando la vista use algo nuevo:  node scripts/three.mjs
+// Lee los «T.algo» de los ficheros de assets/js/casa/ que lo cargan (vista3d, recorrido, tres),
+// así que basta con volver a lanzarlo cuando se use algo nuevo:  node scripts/three.mjs
 // (una prueba de test/volumen.test.mjs avisa si se olvida).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { build } from 'esbuild';
 
-// sin los comentarios: ahí también se habla de «T.algo»
-const fuente = readFileSync('assets/js/casa/vista3d.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+// Todos los ficheros que cargan three-navata.js, sin los comentarios (ahí también se habla de «T.algo»).
+const DIR = 'assets/js/casa/';
+const fuente = readdirSync(DIR).filter(f => f.endsWith('.js')).map(f => readFileSync(DIR + f, 'utf8'))
+  .filter(t => t.includes('three-navata.js')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 const usados = [...new Set([...fuente.matchAll(/\bT\.([A-Za-z_]\w*)/g)].map(m => m[1]))].sort();
 const ADDONS = {
   OrbitControls: 'three/addons/controls/OrbitControls.js',
