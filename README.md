@@ -18,10 +18,15 @@ sin cobertura. Hazlo **con conexión, antes de ir a la parcela**.
 
 ## Proyecto de la casa
 
-👉 **[Abrir la casa](https://alvar0suarez.github.io/navata/casa.html)** — también desde el botón 🏠 de la app.
+👉 **[Abrir la casa](https://alvar0suarez.github.io/navata/casa.html)**
 
-Una segunda página de la misma app para llevar el proyecto de la vivienda sobre la parcela.
-Funciona igual: sin cobertura, con los datos guardados en el propio teléfono y copia en `.json`.
+**Una sola app**: la misma barra abajo en todas partes — Resumen · **Terreno** · Plano · Obra ·
+Energía · Pasos. Terreno es la topografía (sus secciones, Mapa, Medir, Árboles, Fotos, 3D,
+Datos y Guía, van arriba, como las de Obra); lo demás, el proyecto de la vivienda sobre la
+parcela. Lo que se mide en Terreno llega a la casa: las curvas, la rasante y las tierras del
+vaciado (Plano › Parcela y el presupuesto). Los enlaces llevan a cada vista
+(`casa.html#obra`), y al recargar se vuelve a donde estabas. Funciona igual en las dos
+partes: sin cobertura, con los datos en el propio teléfono y copia en `.json`.
 
 | | |
 |---|---|

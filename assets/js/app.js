@@ -1250,9 +1250,11 @@ updateCompass();
 // proyecto preparado en casa queda fechado el día que se pisa la parcela.
 if (!P.cur.visitDate || !P.cur.points.length) P.cur.visitDate = today();
 
-// La app abre por donde se trabaja: si hay parcela, en la pantalla de medir.
-// Solo manda a Datos cuando falta lo básico y no hay nada que medir.
-if (P.cur.boundary.length >= 3) setView('points');
+// La app abre por donde se trabaja: con cotas, en el mapa (es lo que se viene a ver
+// desde la casa); con la parcela pero sin medir, en la pantalla de medir. Solo manda a
+// Datos cuando falta lo básico y no hay nada que medir.
+if (P.cur.points.length) setView('map');
+else if (P.cur.boundary.length >= 3) setView('points');
 else setView('data');
 
 touch(true);
@@ -1266,7 +1268,7 @@ renderPhotos();
    dos. Aquí se detecta, se avisa y se aplica cuando el usuario lo acepta. */
 
 // Debe coincidir con VERSION en sw.js
-const APP_VERSION = '2026.12.06-16';
+const APP_VERSION = '2026.12.06-17';
 
 let swReg = null;
 let recargando = false;

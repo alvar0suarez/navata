@@ -444,6 +444,7 @@ await p.evaluate(() => {
   localStorage.setItem('navata.casa.v1', JSON.stringify(s));
 });
 await p.reload({ waitUntil: 'networkidle' });
+await p.click('[data-view="resumen"]'); // al recargar se vuelve a donde estabas: el resumen hay que pedirlo
 ok('el resumen compara con lo que te han ofrecido', await p.isVisible('[data-verify="ofertas"]'));
 ok('lo que no trae la oferta se ve', (await p.textContent('[data-apartado="sotano"]')).includes('no viene'));
 await p.click('[data-oferta] [data-v="1"]');
@@ -482,9 +483,27 @@ await p.screenshot({ path: `${OUT}/casa-pasos-sabemos.png` });
 const guardadoEx = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
 ok('lo que sabemos sigue guardado al volver a guardar', guardadoEx.expediente?.hipoteca?.conclusiones?.length === 1);
 
-// ── la app de topografía enlaza con la casa ──
-await p.goto(base + 'index.html', { waitUntil: 'networkidle' });
+// ── una sola app: la misma barra abajo en la casa y en Terreno ──
+await p.goto(base + 'casa.html', { waitUntil: 'networkidle' });
+ok('la barra de la casa lleva Terreno', (await p.$$('#tabbar .tab')).length === 6 && await p.$('#tabbar a.tab[href="index.html"]') !== null);
+await p.click('#tabbar a.tab[href="index.html"]');
+await p.waitForURL(/index\.html$/);
+await p.waitForSelector('#barra-app');
+ok('Terreno abre la topografía, con la misma barra abajo', (await p.$$('#barra-app .tab')).length === 6
+  && (await p.textContent('#barra-app .tab.active')).includes('Terreno'));
+ok('y sus secciones arriba, como las de Obra', (await p.$$('#tabbar.secciones .tab')).length === 7 && await p.isVisible('#tabbar.secciones [data-view="data"]'));
 ok('enlace a la casa desde la topografía', await p.$('a[href="casa.html"]') !== null);
+await p.screenshot({ path: `${OUT}/una-sola-app-terreno.png` });
+const bajoSecciones = await p.$eval('#tabbar.secciones', el => el.getBoundingClientRect().bottom);
+ok('las secciones no se comen el mapa', bajoSecciones < 130, String(bajoSecciones));
+await p.click('#barra-app a[href="casa.html#obra"]');
+await p.waitForURL(/casa\.html#obra$/);
+await p.waitForSelector('#calidades .seg-sub');
+ok('desde Terreno se va derecho a Obra', await p.$eval('[data-view="obra"]', b => b.classList.contains('active')));
+await p.click('[data-view="pasos"]');
+ok('el enlace dice dónde estás', p.url().endsWith('casa.html#pasos'));
+await p.reload({ waitUntil: 'networkidle' });
+ok('y al recargar vuelves ahí', await p.$eval('[data-view="pasos"]', b => b.classList.contains('active')));
 
 ok('sin errores en la consola', errs.length === 0, errs.join(' | '));
 await b.close();

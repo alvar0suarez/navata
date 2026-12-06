@@ -31,9 +31,19 @@
       <span id="project-sub" class="sub">sin datos</span>
     </div>
     <span id="save-state" class="save-dot" title="Guardado"></span>
-    <a class="icon-btn" href="casa.html" title="Proyecto de la casa" aria-label="Proyecto de la casa">🏠</a>
     <button id="btn-gps" class="icon-btn" title="GPS" aria-label="GPS">◎</button>
   </header>
+
+  <!-- Lo que hay dentro de Terreno: arriba, como las pestañas de Obra -->
+  <nav id="tabbar" class="secciones" aria-label="Terreno">
+    <button class="tab active" data-view="map"><span>🗺️</span>Mapa</button>
+    <button class="tab" data-view="points"><span>📏</span>Medir</button>
+    <button class="tab" data-view="trees"><span>🌳</span>Árboles</button>
+    <button class="tab" data-view="photos"><span>📷</span>Fotos</button>
+    <button class="tab" data-view="3d"><span>⛰️</span>3D</button>
+    <button class="tab" data-view="data"><span>💾</span>Datos</button>
+    <button class="tab" data-view="guide"><span>📖</span>Guía</button>
+  </nav>
 
   <main id="views">
 
@@ -472,14 +482,14 @@
 
   </main>
 
-  <nav id="tabbar">
-    <button class="tab active" data-view="map"><span>🗺️</span>Mapa</button>
-    <button class="tab" data-view="points"><span>📏</span>Medir</button>
-    <button class="tab" data-view="trees"><span>🌳</span>Árboles</button>
-    <button class="tab" data-view="photos"><span>📷</span>Fotos</button>
-    <button class="tab" data-view="3d"><span>⛰️</span>3D</button>
-    <button class="tab" data-view="data"><span>💾</span>Datos</button>
-    <button class="tab" data-view="guide"><span>📖</span>Guía</button>
+  <!-- La misma barra que en la casa: una sola app -->
+  <nav id="barra-app" class="barra-app" aria-label="Navata">
+    <a class="tab" href="casa.html"><span>🏠</span>Resumen</a>
+    <a class="tab active" href="index.html" aria-current="page"><span>⛰️</span>Terreno</a>
+    <a class="tab" href="casa.html#plano"><span>📐</span>Plano</a>
+    <a class="tab" href="casa.html#obra"><span>🧱</span>Obra</a>
+    <a class="tab" href="casa.html#energia"><span>⚡</span>Energía</a>
+    <a class="tab" href="casa.html#pasos"><span>🗂️</span>Pasos</a>
   </nav>
 
   <!-- ══════════════════ MEDICIÓN RÁPIDA ══════════════════ -->
