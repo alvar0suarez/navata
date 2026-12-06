@@ -4,12 +4,14 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.speech.RecognizerIntent;
 
 import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONObject;
 
 import java.io.OutputStream;
+import java.util.ArrayList;
 
 public class MainActivity extends BridgeActivity {
 
@@ -42,7 +44,34 @@ public class MainActivity extends BridgeActivity {
         super.onActivityResult(codigo, resultado, datos);
         if (codigo == NavataNative.CODIGO_GUARDAR) {
             escribirGuardado(resultado, datos);
+        } else if (codigo == NavataNative.CODIGO_DICTAR) {
+            devolverDictado(this, textoDictado(resultado, datos));
         }
+    }
+
+    /** Lo que entendió el reconocedor: la primera opción, o null si nada. */
+    private static String textoDictado(int resultado, Intent datos) {
+        if (resultado != Activity.RESULT_OK || datos == null) return null;
+        ArrayList<String> oido = datos.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        return oido == null || oido.isEmpty() ? null : oido.get(0);
+    }
+
+    /**
+     * `window.__navataDictado(texto)`. El texto es libre: va con JSONObject.quote, o el
+     * primer apóstrofo rompería la sentencia (y sería una inyección).
+     */
+    static void devolverDictado(Activity actividad, String texto) {
+        if (!(actividad instanceof MainActivity)) return;
+        MainActivity yo = (MainActivity) actividad;
+        yo.runOnUiThread(() -> {
+            try {
+                String js = "window.__navataDictado && window.__navataDictado("
+                        + (texto == null ? "null" : JSONObject.quote(texto)) + ")";
+                yo.getBridge().getWebView().evaluateJavascript(js, null);
+            } catch (Exception e) {
+                // El WebView ya no está: no hay a quién contárselo.
+            }
+        });
     }
 
     /**

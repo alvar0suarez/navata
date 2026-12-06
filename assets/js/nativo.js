@@ -7,6 +7,51 @@
 export const puente = () => globalThis.NavataNative || null;
 export const enApk = () => !!(puente() || globalThis.Capacitor?.isNativePlatform?.());
 
+/**
+ * Si se puede dictar: en el APK, con el reconocedor de voz del sistema (el WebView de
+ * Android no trae el del navegador); fuera, con el de Chrome. Un APK de antes del
+ * dictado no tiene `dictar`: entonces no se ofrece (el micro del teclado sigue valiendo).
+ */
+export function puedeDictar() {
+  const p = puente();
+  if (p) {
+    try { return typeof p.dictar === 'function' && !!p.puedeDictar?.(); } catch { return false; }
+  }
+  return !!(globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition);
+}
+
+let dictando = null;
+
+/** Abre el dictado y devuelve lo que entendió, o null si nada (o si se cancela). */
+export function dictar(indicacion = '') {
+  if (dictando) return dictando;
+  const p = puente();
+  if (p && typeof p.dictar === 'function') {
+    dictando = new Promise(resolver => {
+      // Lo dictado vuelve por aquí: window.__navataDictado(texto | null), desde Java.
+      globalThis.__navataDictado = texto => { globalThis.__navataDictado = null; resolver(texto || null); };
+      try { p.dictar(String(indicacion)); } catch { globalThis.__navataDictado = null; resolver(null); }
+    }).finally(() => { dictando = null; });
+    return dictando;
+  }
+  const Reconocedor = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+  if (!Reconocedor) return Promise.resolve(null);
+  dictando = new Promise(resolver => {
+    let texto = null;
+    const rec = new Reconocedor();
+    rec.lang = 'es-ES';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = e => {
+      texto = Array.from(e.results).map(x => x[0]?.transcript || '').join(' ').trim() || null;
+    };
+    rec.onerror = () => {};
+    rec.onend = () => resolver(texto);
+    try { rec.start(); } catch { resolver(null); }
+  }).finally(() => { dictando = null; });
+  return dictando;
+}
+
 export function versionInstalada() {
   try { return puente()?.versionCode() || 0; } catch { return 0; }
 }

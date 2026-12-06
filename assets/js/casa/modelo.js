@@ -213,6 +213,13 @@ export const PARTIDAS = [
   { id: 'lujo', grupo: 'vivienda', nombre: 'Extra: acabados de lujo', ud: 'ud',
     cantidad: 1, precios: [25000, 15000, 50000], calidad: 'lujo',
     nota: 'Partida orientativa para mármol, grifería de diseño y similares.' },
+  { id: 'preinstalaciones', grupo: 'vivienda', nombre: 'Preinstalaciones para más adelante', ud: 'ud',
+    cantidad: () => 1, origen: 'lo que marcas «Dejar preparado» en Calidades', precios: [0, 0, 0], calculada: true,
+    // Sale de preparar.js: el punto medio de cada preinstalación en Recomendada, el mínimo
+    // en Contenida y el máximo en Alta (lo calcula presupuesto(), en c.preparado).
+    precio: (c, e) => c.preparado[e], activa: c => c.preparadas.length > 0,
+    texto: c => c.preparadas.map(p => p.nombre).join(' · '),
+    nota: 'Lo que dices que no (o «Opcional») pero quieres poder poner sin obras: tubos, huecos y circuitos que se dejan hechos con la obra abierta.' },
   { id: 'seguridad', grupo: 'vivienda', nombre: 'Seguridad, residuos y control de calidad', ud: '% obra',
     porcentaje: S('seguridad'), nota: 'Seguridad y salud, gestión de residuos, limpieza y ensayos.' },
 

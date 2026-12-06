@@ -3,6 +3,7 @@
 // dos den lo mismo. Funciones puras: se prueban en test/casa.test.mjs.
 
 import { PARTIDAS, CALIDADES, GRUPOS, NORMATIVA } from './modelo.js';
+import { preparadas, costePreparado } from './preparar.js';
 import { tieneParcela, geometria, colocar, tejadoSolar, parcelaDe, fachadasDe } from './parcela.js';
 
 const E = [0, 1, 2]; // escenarios: recomendada, contenida, alta
@@ -195,7 +196,8 @@ export function presupuesto(s) {
       bateria: en.bateria.kwh,
       huerto: Math.round((en.huerto.hoja + en.huerto.fruto) * 10) / 10,
       coches: en.coches.filter(x => x.activo).length,
-    } };
+    },
+    preparadas: preparadas(s), preparado: costePreparado(s) };
   const linea = {};
   const grupos = Object.fromEntries(GRUPOS.map(g => [g.id, []]));
 
@@ -215,6 +217,7 @@ export function presupuesto(s) {
       const efectivo = E.map(e => p.precio ? p.precio(c, e, precios) : precios[e]);
       l = { p, id: p.id, cantidad, manual, precios, efectivo, activa,
             importes: E.map(e => activa ? cantidad * efectivo[e] : 0) };
+      if (p.texto) l.texto = p.texto(c);
     }
     linea[p.id] = l;
     grupos[p.grupo].push(l);

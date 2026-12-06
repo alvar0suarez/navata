@@ -12,6 +12,7 @@ import android.content.pm.PackageInstaller;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.speech.RecognizerIntent;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 
@@ -23,13 +24,16 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 /**
- * Puente JS ↔ nativo de Navata. Tres cosas y nada más:
+ * Puente JS ↔ nativo de Navata. Cuatro cosas y nada más:
  *
  *   · versionCode()  — qué build hay instalada, para saber si hay una nueva.
  *   · guardarFichero — el WebView de Android NO descarga blobs: la descarga de la
  *                      web (createObjectURL + clic) no hace nada dentro del APK, sin
  *                      error. Exportar va por el «Guardar como» del sistema.
  *   · downloadAndInstall — descarga el APK de la Release e instala ENCIMA.
+ *   · dictar         — el WebView tampoco trae el reconocimiento de voz del navegador
+ *                      (webkitSpeechRecognition existe en Chrome, no aquí): se dicta con
+ *                      el reconocedor del sistema, que graba él (sin permiso de micro).
  *
  * Instalar encima (sin desinstalar, sin perder lo que hay en el teléfono) solo
  * funciona con la firma fija, el applicationId estable y un versionCode creciente.
@@ -37,6 +41,7 @@ import java.io.OutputStream;
 public class NavataNative {
 
     static final int CODIGO_GUARDAR = 4801;
+    static final int CODIGO_DICTAR = 4802;
 
     private final Activity actividad;
 
@@ -83,6 +88,39 @@ public class NavataNative {
             } catch (Exception e) {
                 MainActivity.prepararGuardado(null);
                 MainActivity.devolverGuardado(actividad, false, "");
+            }
+        });
+    }
+
+    /** Si hay un reconocedor de voz en el móvil (para no ofrecer un micro que no hace nada). */
+    @JavascriptInterface
+    public boolean puedeDictar() {
+        try {
+            return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .resolveActivity(actividad.getPackageManager()) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Abre el dictado del sistema en español. Lo oído vuelve por
+     * `window.__navataDictado(texto)` (o null si no se dijo nada o se canceló).
+     */
+    @JavascriptInterface
+    public void dictar(final String indicacion) {
+        actividad.runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES");
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                if (indicacion != null && !indicacion.isEmpty()) {
+                    intent.putExtra(RecognizerIntent.EXTRA_PROMPT, indicacion);
+                }
+                actividad.startActivityForResult(intent, CODIGO_DICTAR);
+            } catch (Exception e) {
+                MainActivity.devolverDictado(actividad, null);
             }
         });
     }
