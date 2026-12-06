@@ -6,7 +6,7 @@ import { SUPUESTOS, NORMATIVA, NORMATIVA_ANTERIOR, CALIDADES, PLANO, PASOS, ENER
 import { canon } from '../perfil.js';
 
 export const LS_KEY = 'navata.casa.v1';
-const VERSION_DATOS = 3;
+const VERSION_DATOS = 4;
 
 const copia = o => JSON.parse(JSON.stringify(o));
 const esObjeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -78,6 +78,11 @@ export function mezclar(guardado) {
   // sin valor de partida, lo que llegue de GitHub no choca con nada al fundir.
   if (guardado.parcela && typeof guardado.parcela === 'object' && !Array.isArray(guardado.parcela))
     s.parcela = guardado.parcela;
+  // Las ofertas que te han hecho, tal cual: tampoco tienen valor de partida.
+  if (Array.isArray(guardado.ofertas)) s.ofertas = guardado.ofertas.filter(o => o && typeof o === 'object');
+  // Lo que esta versión no conoce (lo trae una más nueva o lo puso Claude en GitHub)
+  // se guarda tal cual: tirarlo sería borrarlo de GitHub en la siguiente sincronización.
+  for (const [k, v] of Object.entries(guardado)) if (!(k in s) && k !== 'tipo' && k !== 'version') s[k] = v;
   s.pasos = { ...base.pasos };
   for (const [id, v] of Object.entries(guardado.pasos || {})) if (s.pasos[id]) s.pasos[id] = { ...s.pasos[id], ...v };
   return s;

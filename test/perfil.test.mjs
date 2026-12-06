@@ -30,6 +30,18 @@ r = fundir(undefined, base, undefined);
 ok('sin nada en GitHub, se sube lo de aquí', canon(r.valor) === canon(base));
 ok('el orden de las claves no cuenta', canon({ a: 1, b: { c: 2, d: 3 } }) === canon({ b: { d: 3, c: 2 }, a: 1 }));
 
+// Una versión vieja de la app tira al cargar lo que no conoce (la parcela, las
+// ofertas). Sin cuidado, su siguiente sincronización lo borraba de GitHub: pasó
+// el 6-12-2026 con la parcela, a los diez segundos de subirla.
+const conParcela = { ...base, parcela: { catastro: { vertices: [1, 2, 3] } } };
+r = fundir(conParcela, base, conParcela);
+ok('lo que esta versión no conoce no se borra de GitHub', r.valor.parcela?.catastro?.vertices?.length === 3 && !r.conflictos.length);
+r = fundir(conParcela, { ...base, calidades: { a: 'no', b: 'si' } }, conParcela);
+ok('y lo que sí tocaste sigue ganando', r.valor.calidades.a === 'no' && r.valor.parcela !== undefined);
+const conCant = { ...base, cantidades: { cocina: 3 } };
+r = fundir(conCant, { ...base, cantidades: {} }, conCant);
+ok('más abajo, borrar sí es borrar (volver un precio al de partida)', r.valor.cantidades && !('cocina' in r.valor.cantidades), JSON.stringify(r.valor.cantidades));
+
 // ── texto con acentos, ida y vuelta ──
 const texto = '{"nombre":"Baño de planta baja accesible","€":"ñandú"}';
 ok('base64 con acentos va y vuelve', deBase64(aBase64(texto)) === texto);

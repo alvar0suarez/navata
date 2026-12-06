@@ -20,7 +20,7 @@ const recibidorDe = s => s.plano.plantas.find(p => p.id === 'baja')?.estancias
  * @param {{svg: SVGSVGElement, panel: HTMLElement, estado: () => object,
  *          cambiar: (fn: (s: object) => void) => void}} o
  */
-export function crearVistaParcela({ svg, panel, estado, cambiar }) {
+export function crearVistaParcela({ svg, panel, estado, cambiar, conectado = () => false, sincronizar = () => {} }) {
   // La hora del sol es de la vista: no se guarda en el proyecto.
   const sol = { mes: 12, hora: 13 };
 
@@ -106,8 +106,9 @@ export function crearVistaParcela({ svg, panel, estado, cambiar }) {
     const p = enParcela(s);
     if (!p) {
       panel.innerHTML = `<div class="parcela-vacia" data-verify="parcela-vacia">
-        <p><b>Falta la forma de tu parcela.</b> Viene del Catastro y va en tus datos privados, no en la app:
-        con tu repositorio conectado (Resumen › Tus datos en GitHub) aparece aquí sola.</p>
+        <p><b>Falta la forma de tu parcela.</b> Viene del Catastro y va en tus datos privados, no en la app${conectado()
+          ? ': tu repositorio está conectado, tráela.</p><div class="btn-row"><button class="primary" data-par-traer>Traer mis datos de GitHub</button></div>'
+          : ': con tu repositorio conectado (Resumen › Tus datos en GitHub) aparece aquí sola.</p>'}
         <p class="hint">Con ella, la app sabe dónde está la calle, el norte y el sur, si la casa cabe con los
         retranqueos, hacia dónde mira cada fachada y el tejado, y la sombra que da la casa.</p></div>`;
       return;
@@ -149,6 +150,7 @@ export function crearVistaParcela({ svg, panel, estado, cambiar }) {
   // ── lo que se decide ──
   panel.addEventListener('click', ev => {
     const t = ev.target;
+    if (t.closest('[data-par-traer]')) { sincronizar(); return; }
     if (t.closest('[data-par-girar]')) {
       cambiar(s => { const P = parcelaDe(s); s.parcela = { ...(s.parcela || {}), giro: (P.giro + 1) % 4, desdeIzquierda: null }; });
       return;

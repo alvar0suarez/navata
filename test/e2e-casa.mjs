@@ -158,6 +158,8 @@ await p.click('[data-paso="cedula"]');
 await p.click('[data-paso="cedula"]');
 ok('el paso pasa a hecho', (await p.getAttribute('[data-paso="cedula"]', 'aria-label')) !== null
   && await p.$eval('[data-paso="cedula"]', b => b.closest('.paso').classList.contains('hecho')));
+await p.click('[data-abrir="geotecnico"]');
+ok('un paso abierto dice quién lo hace y lo que cuesta', (await p.textContent('.quien')).includes('Cuesta'));
 await p.screenshot({ path: `${OUT}/casa-pasos.png` });
 
 // ── todo sigue ahí al recargar ──
@@ -168,6 +170,26 @@ ok('se guarda el precio', guardado.precios.cocina?.[0] === 45000);
 ok('se guarda el paso', guardado.pasos.cedula.estado === 'hecho');
 ok('se guarda el plano', guardado.plano.plantas[1].estancias.find(e => e.id === 'b3').w === 3.6);
 ok('se guarda la energía', guardado.energia.bateria.kwh === 10 && guardado.calidades.huerto === 'si');
+
+// ── frente a lo que te han ofrecido ──
+await p.evaluate(() => {
+  const s = JSON.parse(localStorage.getItem('navata.casa.v1'));
+  s.ofertas = [
+    { quien: 'Un arquitecto', corto: 'Arquitecto', fecha: '2026-09-30', m2: 250, lineas: [
+      { concepto: 'Construcción', importe: 480000, apartado: 'vivienda' }, { concepto: 'IVA', importe: 48000, apartado: 'iva' }] },
+    { quien: 'Una constructora', corto: 'Constructora', m2: 200, lineas: [{ concepto: 'Casa', importe: 460000, apartado: 'vivienda' }] },
+  ];
+  localStorage.setItem('navata.casa.v1', JSON.stringify(s));
+});
+await p.reload({ waitUntil: 'networkidle' });
+ok('el resumen compara con lo que te han ofrecido', await p.isVisible('[data-verify="ofertas"]'));
+ok('lo que no trae la oferta se ve', (await p.textContent('[data-apartado="sotano"]')).includes('no viene'));
+await p.click('[data-oferta] [data-v="1"]');
+ok('se cambia de oferta', (await p.textContent('[data-verify="ofertas"]')).includes('Una constructora'));
+const anchoOf = await p.$eval('#resumen', el => el.scrollWidth - el.clientWidth);
+ok('la comparación cabe a lo ancho', anchoOf <= 1, String(anchoOf));
+await p.$eval('[data-verify="ofertas"]', el => el.scrollIntoView({ block: 'start' }));
+await p.screenshot({ path: `${OUT}/casa-ofertas.png` });
 
 // ── la app de topografía enlaza con la casa ──
 await p.goto(base + 'index.html', { waitUntil: 'networkidle' });
