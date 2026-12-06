@@ -16,6 +16,7 @@ import { volumenDe, huecosDe } from './volumen.js';
 import { mueblesDe, tabiquesDe } from './interior.js';
 import { CAPAS, capasDe, anchosDePaso, tabiquesEnPlano, TEXTO_PASO, PASO } from './visor.js';
 import { versionesDe, ultimaVersion, versionar, volverA, diferencias, lineasCambio, resumenCambios, mismoPlano } from './versiones.js';
+import { calendario, finanzasDe, ticksEuros, eurosCorto, FASES } from './pagos.js';
 import { patronesDe, deseosDe } from './patrones.js';
 import { ahorroDe, alternarTarea, expedienteDe, PUEDES } from './ahorro.js';
 import { enApk } from '../nativo.js';
@@ -250,6 +251,76 @@ function ofertasHTML(e) {
   </div>`;
 }
 
+// ── cómo lo pagas: tus ahorros, el préstamo y el calendario de pagos ──
+/** La gráfica de lo pagado frente a lo que tienes, mes a mes (SVG, se adapta al ancho). */
+function graficaPagos(c) {
+  const W = 360, H = 190, m = { l: 46, r: 12, t: 10, b: 24 };
+  const n = c.meses;
+  const max = Math.max(...c.pagado, ...c.disponible, c.tope || 0, 1);
+  const ticks = ticksEuros(max);
+  const top = ticks[ticks.length - 1];
+  const x = i => m.l + (W - m.l - m.r) * (n > 1 ? i / (n - 1) : 0);
+  const y = v => m.t + (H - m.t - m.b) * (1 - v / top);
+  const linea = vs => vs.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+  // lo que falta: el área entre las dos líneas, donde lo pagado va por encima
+  let hueco = '';
+  for (let i = 0; i < n - 1; i++) {
+    const a = c.falta[i], b = c.falta[i + 1];
+    if (a <= 0 && b <= 0) continue;
+    hueco += `<path class="gp-falta" d="M${x(i).toFixed(1)} ${y(c.pagado[i]).toFixed(1)} L${x(i + 1).toFixed(1)} ${y(c.pagado[i + 1]).toFixed(1)} L${x(i + 1).toFixed(1)} ${y(c.disponible[i + 1]).toFixed(1)} L${x(i).toFixed(1)} ${y(c.disponible[i]).toFixed(1)} Z"/>`;
+  }
+  const obra = FASES.find(f => f.id === 'sotano').desde;
+  return `<div class="grafica-pagos" data-verify="grafica-pagos" data-meses="${n}">
+    <div class="gp-leyenda"><span><i class="k-pagado"></i>Lo que llevas pagado</span><span><i class="k-tienes"></i>Lo que tienes: ahorros y banco</span><span><i class="k-falta"></i>Te falta</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lo pagado frente a lo que tienes, mes a mes">
+      ${ticks.map(v => `<line class="gp-rej" x1="${m.l}" x2="${W - m.r}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="gp-eje" x="${m.l - 6}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${eurosCorto(v)}</text>`).join('')}
+      ${c.tope ? `<line class="gp-tope" x1="${m.l}" x2="${W - m.r}" y1="${y(c.tope).toFixed(1)}" y2="${y(c.tope).toFixed(1)}"/><text class="gp-eje" x="${W - m.r}" y="${(y(c.tope) - 4).toFixed(1)}" text-anchor="end">tu tope</text>` : ''}
+      <line class="gp-obra" x1="${x(obra).toFixed(1)}" x2="${x(obra).toFixed(1)}" y1="${m.t}" y2="${H - m.b}"/><text class="gp-eje" x="${(x(obra) + 4).toFixed(1)}" y="${m.t + 9}">empieza la obra</text>
+      ${hueco}
+      <path class="gp-tienes" d="${linea(c.disponible)}"/>
+      <path class="gp-pagado" d="${linea(c.pagado)}"/>
+      <circle class="gp-fin gp-pagado-fin" cx="${x(n - 1).toFixed(1)}" cy="${y(c.pagado[n - 1]).toFixed(1)}" r="4"/>
+      <circle class="gp-fin gp-tienes-fin" cx="${x(n - 1).toFixed(1)}" cy="${y(c.disponible[n - 1]).toFixed(1)}" r="4"/>
+      ${[0, 6, 12, 18].filter(i => i < n).map(i => `<text class="gp-eje" x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${i ? `mes ${i}` : 'hoy'}</text>`).join('')}
+      <line class="gp-cursor" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}" visibility="hidden"/>
+      <rect class="gp-toque" x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}"/>
+    </svg>
+    <div class="gp-tip" hidden></div>
+  </div>`;
+}
+
+let calendarioActual = null;
+function dineroHTML(e) {
+  const f = finanzasDe(s);
+  const c = calendarioActual = calendario(s, r);
+  const num = k => `<label>${{ propios: 'Tus ahorros', prestamo: 'Préstamo', tope: 'Tu tope' }[k]}<input type="text" inputmode="numeric" data-fin="${k}" value="${f[k] ? fmtN(f[k]) : ''}" placeholder="—"></label>`;
+  const conTodo = c.propios + c.prestamo;
+  const estado = c.final > 0 ? 'mal' : 'ok';
+  return `<div class="card dinero" data-verify="dinero">
+    <h2>Cómo lo pagas</h2>
+    <div class="fin-campos">${num('propios')}${num('prestamo')}${num('tope')}</div>
+    <div class="filas">
+      ${fila(`Lo que cuesta (${esc(ESCENARIOS[e].nombre.toLowerCase())})`, fmtEur(c.total))}
+      ${fila('Tus ahorros más el préstamo', fmtEur(conTodo))}
+      ${fila(`<b>${c.final > 0 ? 'Te falta' : 'Te sobra'}</b>`, `<b class="fin-${estado}" data-fin-final="${c.final}">${fmtEur(Math.abs(c.final))}</b>`)}
+      ${c.sobreTope !== null ? fila(c.sobreTope > 0 ? 'Por encima de tu tope' : 'Por debajo de tu tope', fmtEur(Math.abs(c.sobreTope))) : ''}
+    </div>
+    ${c.peor.importe > 0 ? `<p class="fin-peor" data-fin-peor="${c.peor.importe}">En el peor momento, el mes ${c.peor.mes} (${esc(c.peor.fase.nombre.toLowerCase())}), te faltan <b>${fmtEur(c.peor.importe)}</b>: el banco se guarda el ${fmtN(c.retencion * 100)} % del préstamo hasta el final.</p>` : ''}
+    ${c.pedido > c.totalObra ? `<p class="hint">El banco no presta más que la obra: de los ${fmtEur(c.pedido)}, cuenta ${fmtEur(c.prestamo)}.</p>` : ''}
+    ${graficaPagos(c)}
+    <p class="hint">Antes de que el banco dé nada (proyecto, licencia, notaría y seguros) pagas ${fmtEur(c.antesDelBanco)} de tu bolsillo. Fechas y repartos orientativos: anteproyecto y licencia, unos 8 meses; la obra, unos 12. El banco paga contra certificaciones de obra. Los honorarios, la licencia y la notaría van con tus ahorros.</p>
+    <details class="exp" data-exp="pagos-mes"${abierto('pagos-mes')}><summary>Los pagos, mes a mes</summary>
+      <div class="pagos-mes">${Array.from({ length: c.meses }, (_, i) => i).filter(i => c.porMes[i] > 0).map(i => {
+        const ps = c.pagos.filter(p => p.mes === i);
+        const juntos = Object.values(ps.reduce((o, p) => { (o[p.concepto] ??= { concepto: p.concepto, importe: 0 }).importe += p.importe; return o; }, {}));
+        return `<div class="pm"><div class="pm-cab"><b>${i ? `Mes ${i}` : 'Hoy'}</b><span>${fmtEur(c.porMes[i])}</span></div>
+          ${juntos.map(p => `<div class="pm-l"><span>${esc(p.concepto)}</span><span>${fmtEur(p.importe)}</span></div>`).join('')}
+          ${c.banco[i] > 0 ? `<div class="pm-l pm-banco"><span>El banco da</span><span>${fmtEur(c.banco[i])}</span></div>` : ''}</div>`;
+      }).join('')}</div>
+    </details>
+  </div>`;
+}
+
 function pintarResumen() {
   recordarAbiertos($('#resumen'));
   const e = esc_();
@@ -282,10 +353,15 @@ function pintarResumen() {
       <p class="hint idea-esc">${esc(IDEA_ESCENARIO[ESCENARIOS[e].id])} Qué lleva cada partida, en Obra.</p>
     </div>
 
-    <div class="card"><h2>Desglose</h2><div class="filas">
-      ${filas.map(([k, v]) => fila(k, fmtEur(v))).join('')}
+    <div class="card" data-verify="desglose"><h2>En qué se va el dinero</h2>
+      <div class="barras-dinero">${[...filas].sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="bd" data-bd="${esc(k)}">
+        <div class="bd-txt"><span>${k}</span><span><b>${fmtEur(v)}</b><small>${pct(v / t.total)}</small></span></div>
+        <div class="bd-fondo"><div style="width:${Math.max(0.5, (v / filas.reduce((m, f) => Math.max(m, f[1]), 1)) * 100).toFixed(1)}%"></div></div>
+      </div>`).join('')}</div>
       ${fila('<b>Total</b>', `<b>${fmtEur(t.total)}</b>`)}
-    </div></div>
+    </div>
+
+    ${dineroHTML(e)}
 
     ${ofertasHTML(e)}
 
@@ -365,6 +441,15 @@ $('#resumen').addEventListener('click', ev => {
   }
 });
 $('#resumen').addEventListener('change', async ev => {
+  const fin = ev.target.closest('[data-fin]');
+  if (fin) {
+    const v = numero(String(fin.value).replace(/\./g, '').replace(/\s|€/g, ''));
+    const k = fin.dataset.fin;
+    s.finanzas = { ...(s.finanzas || {}) };
+    if (v === null || v < 0) delete s.finanzas[k]; else s.finanzas[k] = Math.round(v);
+    recalcular(); pintarResumen();
+    return;
+  }
   if (ev.target.id !== 'importar' || !ev.target.files[0]) return;
   try {
     const nuevo = deJSON(await ev.target.files[0].text());
@@ -374,6 +459,32 @@ $('#resumen').addEventListener('change', async ev => {
   } catch (err) { toast(err.message || 'No se pudo leer la copia'); }
   ev.target.value = '';
 });
+
+// La gráfica de pagos: al tocarla o pasar el ratón, el mes con sus cifras.
+function tocarGrafica(ev) {
+  const svg = ev.target.closest?.('.grafica-pagos svg');
+  if (!svg || !calendarioActual) return;
+  const c = calendarioActual;
+  const caja = svg.getBoundingClientRect();
+  const W = 360, ml = 46, mr = 12;
+  const px = (ev.clientX - caja.left) / caja.width * W;
+  const i = Math.max(0, Math.min(c.meses - 1, Math.round((px - ml) / (W - ml - mr) * (c.meses - 1))));
+  const x = ml + (W - ml - mr) * (i / (c.meses - 1));
+  const cur = svg.querySelector('.gp-cursor');
+  cur.setAttribute('x1', x.toFixed(1)); cur.setAttribute('x2', x.toFixed(1)); cur.setAttribute('visibility', 'visible');
+  const tip = svg.parentElement.querySelector('.gp-tip');
+  const fase = FASES.find(f => i >= f.desde && i < f.desde + f.meses) || FASES[FASES.length - 1];
+  tip.hidden = false;
+  tip.dataset.mes = i;
+  tip.innerHTML = `<b>${i ? `Mes ${i}` : 'Hoy'} · ${esc(fase.nombre)}</b>
+    <span><i class="k-pagado"></i>Pagado: ${fmtEur(c.pagado[i])}</span>
+    <span><i class="k-tienes"></i>Tienes: ${fmtEur(c.disponible[i])}</span>
+    ${c.falta[i] > 0 ? `<span><i class="k-falta"></i>Te falta: ${fmtEur(c.falta[i])}</span>` : ''}`;
+  const izq = x / W * caja.width;
+  tip.style.left = `${Math.min(Math.max(izq - 80, 0), caja.width - 170)}px`;
+}
+$('#resumen').addEventListener('pointermove', tocarGrafica);
+$('#resumen').addEventListener('pointerdown', tocarGrafica);
 
 // ══════════════════ CALIDADES ══════════════════
 const subObra = () => `<div class="seg seg-sub">${[['calidades', 'Calidades'], ['presupuesto', 'Partidas']].map(([v, t]) =>

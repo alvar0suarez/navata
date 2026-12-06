@@ -464,3 +464,43 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .version .hint{margin:2px 0 4px}
 .version .btn-row{margin-top:4px}
 .version .btn-row button{padding:6px 10px;font-size:12.5px}
+
+/* ── en qué se va el dinero y cómo lo pagas (gráficas: azul, aqua y naranja validados sobre el fondo) ── */
+.barras-dinero{margin:4px 0 6px}
+.bd{padding:6px 0}
+.bd-txt{display:flex;justify-content:space-between;gap:10px;font-size:13px;line-height:1.35}
+.bd-txt span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+.bd-txt small{color:var(--txt2);margin-left:6px;font-size:11.5px}
+.bd-fondo{height:8px;margin-top:4px}
+.bd-fondo>div{height:100%;background:#338ced;border-radius:0 4px 4px 0;min-width:2px}
+.fin-campos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 8px}
+.fin-campos input{font-variant-numeric:tabular-nums;font-size:15px;padding:8px}
+.fin-mal{color:var(--danger)}
+.fin-ok{color:var(--accent2)}
+.fin-peor{font-size:13px;line-height:1.5;margin:8px 0;padding:8px 10px;border-left:3px solid #e76624;background:rgba(231,102,36,.08);border-radius:4px}
+.grafica-pagos{position:relative;margin:10px 0 4px}
+.grafica-pagos svg{display:block;width:100%;height:auto;touch-action:pan-y}
+.gp-leyenda{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:var(--txt2);margin-bottom:4px}
+.gp-leyenda span,.gp-tip span{display:inline-flex;align-items:center;gap:6px}
+.k-pagado,.k-tienes,.k-falta{display:inline-block;width:14px;height:3px;border-radius:2px;background:#338ced}
+.k-tienes{background:#00a888}
+.k-falta{height:10px;width:10px;background:rgba(231,102,36,.45);border-radius:2px}
+.gp-rej{stroke:#2a3441;stroke-width:1}
+.gp-eje{fill:#9aa7b4;font-size:9.5px;font-family:system-ui,-apple-system,sans-serif}
+.gp-tope{stroke:#9aa7b4;stroke-width:1;stroke-dasharray:3 3}
+.gp-obra{stroke:#3a4656;stroke-width:1}
+.gp-pagado,.gp-tienes{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.gp-pagado{stroke:#338ced}
+.gp-tienes{stroke:#00a888}
+.gp-falta{fill:#e76624;fill-opacity:.18;stroke:none}
+.gp-fin{stroke:#171d26;stroke-width:2}
+.gp-pagado-fin{fill:#338ced}
+.gp-tienes-fin{fill:#00a888}
+.gp-cursor{stroke:#e6edf3;stroke-width:1;opacity:.6}
+.gp-toque{fill:transparent}
+.gp-tip{position:absolute;top:22px;width:170px;background:rgba(23,29,38,.97);border:1px solid var(--line);border-radius:10px;padding:7px 9px;font-size:12px;line-height:1.5;color:var(--txt);display:flex;flex-direction:column;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.gp-tip[hidden]{display:none}
+.pagos-mes .pm{padding:8px 0;border-bottom:1px solid var(--line)}
+.pm-cab,.pm-l{display:flex;justify-content:space-between;gap:10px;font-size:13px;font-variant-numeric:tabular-nums}
+.pm-l{color:var(--txt2);font-size:12.5px;padding-left:10px}
+.pm-banco{color:#3ccfb0}
