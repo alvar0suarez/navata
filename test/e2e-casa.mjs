@@ -171,6 +171,20 @@ ok('sin montacoches, el mantenimiento baja su contrato', eurosConMonta - eurosSi
 await p.click('#mantenimiento .seg-sub [data-ir="calidades"]');
 await p.click('[data-cal="montacoches"] [data-v="si"]');
 
+// ── cuánto material lleva la casa ──
+await p.click('#calidades .seg-sub [data-ir="materiales"]');
+await p.waitForSelector('[data-verify="materiales"]');
+const hormigon = Number(await p.$eval('[data-verify="materiales"]', el => el.dataset.hormigon));
+ok('Obra › Materiales: el hormigón del sótano', hormigon > 50 && hormigon < 400, String(hormigon));
+ok('lo que hay que pedir: cubas y acero', await p.isVisible('[data-pedir="cubas"]') && await p.isVisible('[data-pedir="acero"]'));
+ok('por grupos: tierras, sótano, casa, dentro', await p.evaluate(() => ['tierras', 'sotano', 'envolvente', 'dentro'].every(g => document.querySelector(`[data-mat-grupo="${g}"]`))));
+ok('cada línea dice de dónde sale', (await p.textContent('[data-mat="losa"]')).includes('cm de canto'));
+ok('sin levantamiento, las tierras van a ojo y lo dice', (await p.textContent('[data-verify="materiales"]')).includes('a ojo'));
+await p.screenshot({ path: `${OUT}/casa-materiales.png` });
+const anchoMat = await p.$eval('#materiales', el => el.scrollWidth - el.clientWidth);
+ok('Materiales cabe a lo ancho', anchoMat <= 1, String(anchoMat));
+await p.click('#materiales .seg-sub [data-ir="calidades"]');
+
 // ── plano: elegir y mover una estancia ──
 await p.click('[data-view="plano"]');
 await p.waitForTimeout(200);

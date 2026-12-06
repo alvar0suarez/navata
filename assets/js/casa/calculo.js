@@ -255,7 +255,7 @@ export function presupuesto(s) {
     };
   });
 
-  return { sup, linea, grupos, subtotales, resumen };
+  return { sup, linea, grupos, subtotales, resumen, tierras: c.tierras };
 }
 
 // ══════════════════ OFERTAS ══════════════════

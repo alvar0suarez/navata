@@ -138,6 +138,7 @@ details summary{cursor:pointer;padding:10px 0 6px;color:var(--accent);font-size:
 
 /* ── obra: calidades y partidas juntas ── */
 .seg-sub{margin-bottom:8px}
+.seg-sub button{padding:8px 2px;font-size:12.5px;white-space:nowrap}
 .seg-mini button{padding:7px 6px;font-size:12.5px}
 
 /* ── energía ──

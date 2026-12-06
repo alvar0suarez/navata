@@ -112,6 +112,20 @@ movil = { ...movil, calidades: { a: 'no' } };
 res = await sincronizarFichero(cfg, 'casa', local, { buscar: gh.buscar, soloSubir: true });
 ok('con soloSubir, si GitHub cambió no se toca nada', !res.subido && JSON.parse(gh.ficheros.get('perfil/casa.json').texto).calidades.a === 'si');
 
+// lo que tocas mientras llega la respuesta de GitHub no se pierde al fundir
+const r4 = JSON.parse(gh.ficheros.get('perfil/casa.json').texto);
+r4.pasos.p1 = 'marcha'; // el otro móvil cambió algo: lo de allí se trae y se escribe aquí
+gh.ficheros.set('perfil/casa.json', { sha: 'otro4', texto: JSON.stringify(r4) });
+const tocaMientras = async (url, op) => {
+  const resp = await gh.buscar(url, op);
+  if (!op?.method && /contents\/perfil%2Fcasa|contents\/perfil\/casa/.test(url)) movil = { ...movil, calidades: { a: 'opcional' } };
+  return resp;
+};
+res = await sincronizarFichero(cfg, 'casa', local, { buscar: tocaMientras });
+const r5 = JSON.parse(gh.ficheros.get('perfil/casa.json').texto);
+ok('lo que tocas mientras se sincroniza se queda', movil.calidades.a === 'opcional' && movil.pasos.p1 === 'marcha', JSON.stringify(movil));
+ok('y sube con lo de GitHub', r5.calidades.a === 'opcional' && r5.pasos.p1 === 'marcha', JSON.stringify(r5));
+
 // un token que no ve el repo se explica
 const ciego = async (url) => ({ ok: false, status: 404, json: async () => ({}) });
 try { await sincronizarFichero(cfg, 'topografia', local, { buscar: ciego }); ok('un 404 del repo da error', false); }

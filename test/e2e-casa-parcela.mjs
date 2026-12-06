@@ -103,6 +103,11 @@ await p.click('#calidades .seg-sub [data-ir="presupuesto"]');
 await p.click('[data-pl="excavacion"]');
 ok('el vaciado del presupuesto sale de tu levantamiento', (await p.textContent('[data-pl="excavacion"]')).includes('tu levantamiento'));
 ok('y subir la casa trae el relleno de la plataforma', !(await p.$eval('[data-pl="plataforma"]', el => el.classList.contains('off'))));
+await p.click('#presupuesto .seg-sub [data-ir="materiales"]');
+await p.waitForSelector('[data-verify="materiales"][data-terreno="1"]');
+ok('los materiales cuentan con tu terreno: camiones a vertedero', await p.isVisible('[data-pedir="camiones"]')
+  && (await p.textContent('[data-mat="vaciado"]')).includes('tu levantamiento'));
+ok('y con la parcela, el vidrio sale de los huecos de cada fachada', (await p.textContent('[data-mat="vidrio"]')).includes('huecos'));
 await p.click('[data-view="plano"]');
 await p.click('[data-planta="parcela"]');
 for (let i = 0; i < 10; i++) await p.click('[data-subida="-0.1"]');
