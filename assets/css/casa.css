@@ -135,3 +135,78 @@ details summary{cursor:pointer;padding:10px 0 6px;color:var(--accent);font-size:
   display:flex;gap:10px;align-items:center;font-size:13px;white-space:nowrap}
 #nueva-version[hidden]{display:none}
 #nueva-version button{padding:7px 12px}
+
+/* ── obra: calidades y partidas juntas ── */
+.seg-sub{margin-bottom:8px}
+.seg-mini button{padding:7px 6px;font-size:12.5px}
+
+/* ── energía ──
+   Cuatro colores de serie validados (contraste ≥ 3:1 y separación para daltonismo)
+   sobre el fondo de las tarjetas, siempre en este orden: casa, coches, huerto, IA. */
+#energia{--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--sol:#e6edf3}
+.s1{fill:var(--s1);background:var(--s1)}.s2{fill:var(--s2);background:var(--s2)}
+.s3{fill:var(--s3);background:var(--s3)}.s4{fill:var(--s4);background:var(--s4)}
+.cifras{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}
+.cifras div{display:flex;flex-direction:column;gap:2px;background:var(--panel2);border-radius:10px;padding:8px 4px}
+.cifras b{font-size:15px;font-variant-numeric:tabular-nums}
+.cifras span{font-size:11px;color:var(--txt2);line-height:1.25}
+
+.partida{display:flex;gap:2px;height:28px;margin:4px 0 10px}
+.parte{min-width:4px;border-radius:4px;display:flex;align-items:center;padding-left:6px;overflow:hidden}
+.parte span{font-size:12px;font-weight:650;color:#fff;white-space:nowrap}
+.leyenda{display:flex;flex-direction:column;gap:6px}
+.leyenda.en-linea{flex-direction:row;flex-wrap:wrap;gap:4px 12px;margin-bottom:4px}
+.ley{display:flex;align-items:center;gap:8px;font-size:13px}
+.ley i{width:12px;height:12px;border-radius:3px;flex:0 0 auto}
+.ley span{flex:1}
+.leyenda.en-linea .ley span{flex:none;color:var(--txt2);font-size:12px}
+.ley b{font-variant-numeric:tabular-nums;font-weight:600}
+.ley small{width:38px;text-align:right;color:var(--txt2);font-variant-numeric:tabular-nums}
+.ley-linea{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--txt2)}
+.ley-linea i{width:16px;height:2px;background:var(--sol);border-radius:2px;position:relative}
+.ley-linea i::after{content:'';position:absolute;left:4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--sol)}
+
+.grafico{display:block;width:100%;height:auto;margin:4px 0}
+.grafico .rejilla{stroke:#263140;stroke-width:1}
+.grafico .eje{fill:var(--txt2);font-size:9.5px;font-family:system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+.grafico .apagado{opacity:.35}
+.grafico .linea-sol{fill:none;stroke:var(--sol);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.grafico .punto-sol{fill:var(--sol);stroke:var(--panel);stroke-width:2}
+.grafico .punto-sol.on{r:5.5}
+.grafico .toque{fill:transparent;cursor:pointer}
+.det-mes{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--txt2);background:var(--panel2);border-radius:10px;padding:8px 10px}
+.det-mes b{color:var(--txt);font-size:13.5px}
+.tabla-scroll{overflow-x:auto;margin-top:6px}
+.tabla{border-collapse:collapse;width:100%;font-size:11.5px;font-variant-numeric:tabular-nums}
+.tabla th,.tabla td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+.tabla th:first-child,.tabla td:first-child{text-align:left}
+.tabla th{color:var(--txt2);font-weight:600}
+.tabla tfoot td{font-weight:650;border-bottom:none}
+
+.conclusiones{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.conclusiones li{display:flex;gap:8px;font-size:13px;line-height:1.4}
+.conclusiones .ico{flex:0 0 22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.conclusiones .ok .ico{background:rgba(94,225,160,.16);color:var(--accent2)}
+.conclusiones .info .ico{background:rgba(78,168,222,.16);color:var(--accent)}
+.conclusiones .aviso .ico{background:rgba(240,163,94,.18);color:var(--warn)}
+
+details.ajustes{padding:0 14px}
+details.ajustes>summary{display:flex;flex-direction:column;gap:1px;padding:12px 0;color:var(--txt);list-style:none}
+details.ajustes>summary::-webkit-details-marker{display:none}
+details.ajustes>summary::after{content:'▾';position:absolute;right:16px;margin-top:6px;color:var(--txt2)}
+details.ajustes{position:relative}
+details.ajustes[open]>summary::after{content:'▴'}
+details.ajustes[open]{padding-bottom:12px}
+.aj-tit{font-size:14px;font-weight:650}
+.aj-sub{font-size:12px;color:var(--txt2);padding-right:22px}
+details.ajustes .row3{margin-top:8px}
+details.ajustes label small{color:var(--txt2);font-size:10.5px}
+details.finos>summary{font-size:12.5px;padding:8px 0 4px}
+.en-proyecto{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 6px;font-size:13.5px}
+.en-proyecto .seg{flex:0 0 auto;min-width:120px}
+.en-proyecto>span{flex:1}
+.coche{border-top:1px solid var(--line);padding-top:4px;margin-top:6px}
+.coche:first-child{border-top:none}
+.nombre-coche{flex:1;min-width:0;font-weight:600}
+details.ajustes .row3{align-items:end}
+#energia .fila span:last-child{white-space:normal}

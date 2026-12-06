@@ -2,12 +2,37 @@
 // igual que las cotas de la topografía. Solo se guarda lo que cambias; el resto
 // sale de modelo.js, así que actualizar la app no pisa tus decisiones.
 
-import { SUPUESTOS, NORMATIVA, CALIDADES, PLANO, PASOS } from './modelo.js';
+import { SUPUESTOS, NORMATIVA, CALIDADES, PLANO, PASOS, ENERGIA } from './modelo.js';
+import { canon } from '../perfil.js';
 
 export const LS_KEY = 'navata.casa.v1';
-const VERSION_DATOS = 1;
+const VERSION_DATOS = 2;
 
 const copia = o => JSON.parse(JSON.stringify(o));
+const esObjeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Huella de los planos de partida anteriores. Un plano guardado que sea idéntico
+// a uno de ellos no lo tocaste: se cambia por el de partida de ahora, que trae
+// lo nuevo (el cuarto de cultivo). Uno que tocaste es tuyo y no se toca.
+const PLANOS_ANTERIORES = ['279e4fc6'];
+export const huellaTexto = t => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16);
+};
+
+/** La energía guardada sobre la de partida: lo nuevo aparece y lo tuyo se respeta. */
+function mezclarEnergia(base, g) {
+  if (!esObjeto(g)) return base;
+  const out = { ...base };
+  for (const k of Object.keys(base)) {
+    if (k === 'coches') {
+      if (Array.isArray(g.coches) && g.coches.length)
+        out.coches = g.coches.map((c, i) => ({ ...(base.coches[i] || base.coches[0]), ...(esObjeto(c) ? c : {}) }));
+    } else if (esObjeto(base[k])) out[k] = { ...base[k], ...(esObjeto(g[k]) ? g[k] : {}) };
+  }
+  return out;
+}
 
 export function estadoInicial() {
   return {
@@ -19,6 +44,7 @@ export function estadoInicial() {
     cantidades: {},   // id de partida → cantidad, solo las que se escriben a mano
     calidades: Object.fromEntries(CALIDADES.map(c => [c.id, c.inicial])),
     plano: copia(PLANO),
+    energia: copia(ENERGIA),
     pasos: Object.fromEntries(PASOS.flatMap(f => f.pasos).map(p => [p.id, { estado: 'pendiente', nota: '' }])),
   };
 }
@@ -34,7 +60,16 @@ export function mezclar(guardado) {
   s.precios = { ...(guardado.precios || {}) };
   s.cantidades = { ...(guardado.cantidades || {}) };
   s.calidades = { ...base.calidades, ...(guardado.calidades || {}) };
-  if (guardado.plano?.plantas?.length) s.plano = guardado.plano;
+  if (guardado.plano?.plantas?.length && !PLANOS_ANTERIORES.includes(huellaTexto(canon(guardado.plano))))
+    s.plano = guardado.plano;
+  s.energia = mezclarEnergia(base.energia, guardado.energia);
+  // De antes de Energía: la teja solar se escribía en m² en el presupuesto, el
+  // inversor llevaba dentro la batería y los cargadores eran un número suelto.
+  if (!esObjeto(guardado.energia) && Number.isFinite(guardado.cantidades?.tejaSolar))
+    s.energia.solar.area = guardado.cantidades.tejaSolar;
+  delete s.cantidades.tejaSolar;
+  delete s.cantidades.cargadores;
+  if ((guardado.version || 1) < 2) delete s.precios.inversor;
   s.pasos = { ...base.pasos };
   for (const [id, v] of Object.entries(guardado.pasos || {})) if (s.pasos[id]) s.pasos[id] = { ...s.pasos[id], ...v };
   return s;

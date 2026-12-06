@@ -1,5 +1,5 @@
-// Página de la casa en un móvil: totales, calidades, plano, presupuesto, pasos
-// y que todo se guarde al recargar.
+// Página de la casa en un móvil: totales, obra (calidades y partidas), plano,
+// energía, pasos y que todo se guarde al recargar.
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 const OUT = process.env.SHOT_DIR || 'test/screenshots';
@@ -20,12 +20,14 @@ await p.reload({ waitUntil: 'networkidle' });
 
 // ── resumen ──
 const total0 = euros(await p.textContent('.hero-total'));
-ok('total de partida con el plano', total0 === 1083327, total0);
-ok('cabecera con el total', (await p.textContent('#sub')).includes('1.083.327 €'));
+ok('total de partida con el plano', total0 === 1100991, total0);
+ok('cabecera con el total', (await p.textContent('#sub')).includes('1.100.991 €'));
+ok('el resumen trae la energía', (await p.textContent('#resumen')).includes('Lo cubre tu tejado'));
 await p.screenshot({ path: `${OUT}/casa-resumen.png`, fullPage: false });
 
-// ── calidades: la chimenea suma ──
-await p.click('[data-view="calidades"]');
+// ── obra › calidades: la chimenea suma ──
+await p.click('[data-view="obra"]');
+ok('Obra abre en Calidades', await p.isVisible('#calidades .seg-sub') && await p.isVisible('[data-cal="chimenea"]'));
 await p.click('[data-cal="chimenea"] [data-v="si"]');
 await p.waitForTimeout(150);
 const total1 = euros(await p.textContent('.fijo b'));
@@ -56,8 +58,11 @@ await p.waitForTimeout(150);
 ok('el área se actualiza al cambiar la medida', (await p.textContent('#est-area')).startsWith('18'));
 await p.click('#est-ok');
 
-// ── presupuesto: cambiar un precio ──
-await p.click('[data-view="presupuesto"]');
+// ── obra › partidas: cambiar un precio ──
+await p.click('[data-view="obra"]');
+ok('Obra vuelve a donde estabas', await p.isVisible('[data-cal="chimenea"]'));
+await p.click('#calidades [data-ir="presupuesto"]');
+ok('la pestaña Obra sigue marcada en Partidas', await p.$eval('[data-view="obra"]', b => b.classList.contains('active')));
 const antes = euros(await p.textContent('#rs-total'));
 await p.click('[data-pl="cocina"] .pl-top');
 await p.fill('[data-precio="cocina"][data-k="0"]', '45000');
@@ -66,6 +71,49 @@ await p.waitForTimeout(150);
 const despues = euros(await p.textContent('#rs-total'));
 ok('subir la cocina sube el total', despues > antes + 10000, `${antes} → ${despues}`);
 await p.screenshot({ path: `${OUT}/casa-presupuesto.png` });
+
+// ── energía ──
+await p.click('[data-view="energia"]');
+await p.waitForSelector('#energia .hero-total');
+const cubre = await p.textContent('#energia .hero-total');
+ok('dice cuánto cubre el tejado', /^\d{1,3} %$/.test(cubre.trim()), cubre);
+ok('doce meses en el gráfico', (await p.$$('#energia [data-mes]')).length === 12);
+ok('cuatro partes en lo que gasta', (await p.$$eval('#energia .leyenda:not(.en-linea) .ley', n => n.length)) === 4);
+ok('hay conclusiones', (await p.$$('#energia .conclusiones li')).length >= 4);
+const ancho = await p.$eval('#energia', el => el.scrollWidth - el.clientWidth);
+ok('nada se sale a lo ancho', ancho <= 1, String(ancho));
+await p.screenshot({ path: `${OUT}/casa-energia.png`, fullPage: false });
+await p.$eval('#energia [data-mes="11"]', el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+ok('tocar un mes enseña su detalle', (await p.textContent('#det-mes')).includes('Diciembre'));
+await p.click('#energia [data-sec="tejado"] > summary');
+await p.fill('[data-e="bateria.kwh"]', '10');
+await p.dispatchEvent('[data-e="bateria.kwh"]', 'change');
+await p.waitForTimeout(150);
+ok('cambiar la batería baja el presupuesto', (await p.textContent('#toast')).includes('Presupuesto: −'), await p.textContent('#toast'));
+ok('la sección sigue abierta tras el cambio', await p.$eval('[data-sec="tejado"]', d => d.open));
+// Abrir y cambiar en el mismo instante: el evento «toggle» del navegador llega en
+// otra tarea, después del repintado. Así falló en CI con el código de antes.
+const sigue = await p.evaluate(() => {
+  document.querySelector('#energia [data-sec="casa"]').open = true;
+  const i = document.querySelector('[data-e="casa.personas"]');
+  i.value = '5';
+  i.dispatchEvent(new Event('change', { bubbles: true }));
+  return document.querySelector('#energia [data-sec="casa"]').open;
+});
+ok('abrir y cambiar a la vez no cierra la sección', sigue);
+ok('y el cambio se ve', (await p.textContent('[data-sec="casa"] .aj-sub')).includes('5 personas'));
+await p.fill('[data-e="solar.inclinacion"]', '95');
+await p.dispatchEvent('[data-e="solar.inclinacion"]', 'change');
+await p.waitForTimeout(100);
+ok('un número fuera de rango no se acepta', (await p.inputValue('[data-e="solar.inclinacion"]')) === '30');
+await p.click('#energia [data-sec="huerto"] > summary');
+const conHuerto = euros(await p.textContent('#sub'));
+await p.click('[data-cal-e="huerto"] [data-v="no"]');
+await p.waitForTimeout(150);
+ok('quitar el huerto en Energía lo quita del presupuesto', euros(await p.textContent('#sub')) < conHuerto);
+ok('y ya no gasta', (await p.textContent('#energia [data-sec="huerto"] .aj-sub')).trim() === 'no');
+await p.screenshot({ path: `${OUT}/casa-energia-ajustes.png`, fullPage: false });
+await p.click('[data-cal-e="huerto"] [data-v="si"]');
 
 // ── pasos ──
 await p.click('[data-view="pasos"]');
@@ -82,6 +130,7 @@ const guardado = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.
 ok('se guarda el precio', guardado.precios.cocina?.[0] === 45000);
 ok('se guarda el paso', guardado.pasos.cedula.estado === 'hecho');
 ok('se guarda el plano', guardado.plano.plantas[1].estancias.find(e => e.id === 'b3').w === 3.6);
+ok('se guarda la energía', guardado.energia.bateria.kwh === 10 && guardado.calidades.huerto === 'si');
 
 // ── la app de topografía enlaza con la casa ──
 await p.goto(base + 'index.html', { waitUntil: 'networkidle' });

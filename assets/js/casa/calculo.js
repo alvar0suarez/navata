@@ -74,6 +74,28 @@ export function comprobaciones(s, sup = superficies(s)) {
   return { limites: out, avisos };
 }
 
+/**
+ * El faldón sur de la cubierta, que es donde va la teja solar. Sale de la huella
+ * de la casa: el faldón cubre una parte del fondo (es el largo de las dos aguas),
+ * con su alero, y se mide en inclinado.
+ */
+export function faldon(s) {
+  const so = s.energia.solar;
+  const h = huella(s);
+  const incl = Math.min(70, Math.max(0, so.inclinacion)) * Math.PI / 180;
+  const fondo = h.ancho * so.faldon + so.alero;
+  const largo = h.largo + 2 * so.alero;
+  const inclinado = fondo / Math.cos(incl);
+  const area = largo * inclinado;
+  return { largo: r2(largo), fondo: r2(fondo), inclinado: r2(inclinado), area: r2(area), util: r2(area * so.aprovechable) };
+}
+
+/** m² de teja solar: los que pongas a mano o todo el faldón sur aprovechable. */
+export const areaSolar = s => {
+  const a = s.energia.solar.area;
+  return Number.isFinite(a) && a >= 0 ? a : faldon(s).util;
+};
+
 export function solape(a, b) {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
@@ -83,7 +105,14 @@ export function solape(a, b) {
 /** Presupuesto completo, para los tres escenarios a la vez. */
 export function presupuesto(s) {
   const sup = superficies(s);
-  const c = { s, sup, si: id => s.calidades[id] === 'si', q: {} };
+  const en = s.energia;
+  const c = { s, sup, si: id => s.calidades[id] === 'si', q: {},
+    energia: {
+      area: Math.round(areaSolar(s)),
+      bateria: en.bateria.kwh,
+      huerto: Math.round((en.huerto.hoja + en.huerto.fruto) * 10) / 10,
+      coches: en.coches.filter(x => x.activo).length,
+    } };
   const linea = {};
   const grupos = Object.fromEntries(GRUPOS.map(g => [g.id, []]));
 

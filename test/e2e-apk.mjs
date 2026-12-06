@@ -82,7 +82,7 @@ await p.waitForTimeout(100);
 ok('y dice que se ha guardado', (await p.textContent('#toast')).includes('Guardado'));
 
 // Conectar con GitHub y subir
-await p.click('[data-view="calidades"]');
+await p.click('[data-view="obra"]');
 await p.click('[data-cal="chimenea"] [data-v="si"]');
 await p.click('[data-view="resumen"]');
 await p.fill('#sync-token', 'github_pat_prueba');
