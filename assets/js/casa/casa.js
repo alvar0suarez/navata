@@ -12,7 +12,9 @@ import { energia } from './energia.js';
 import { crearVistaEnergia } from './energia-vista.js';
 import { crearVistaParcela } from './parcela-vista.js';
 import { rumboLargo } from './parcela.js';
-import { volumenDe } from './volumen.js';
+import { volumenDe, huecosDe } from './volumen.js';
+import { mueblesDe, tabiquesDe } from './interior.js';
+import { CAPAS, capasDe, anchosDePaso, tabiquesEnPlano, TEXTO_PASO, PASO } from './visor.js';
 import { patronesDe, deseosDe } from './patrones.js';
 import { ahorroDe, alternarTarea, expedienteDe, PUEDES } from './ahorro.js';
 import { enApk } from '../nativo.js';
@@ -755,10 +757,38 @@ $('#pasos').addEventListener('input', ev => {
 });
 
 // ══════════════════ PLANO ══════════════════
+// Las capas del plano son de este móvil, no del proyecto: cada pantalla ve lo suyo.
+const LS_CAPAS = 'navata.plano.capas';
+let capasPlano = capasDe((() => { try { return JSON.parse(localStorage.getItem(LS_CAPAS) || 'null'); } catch { return null; } })());
+const guardarCapas = () => { try { localStorage.setItem(LS_CAPAS, JSON.stringify(capasPlano)); } catch { /* sin sitio */ } };
+
+// Dónde va la casa, sus ventanas y sus muebles: solo cambia con el plano, la parcela o
+// la normativa. Se guarda mientras no cambien, porque el plano se repinta al arrastrar.
+let parcelaCache = { clave: null, valor: null };
+function parcelaPlano() {
+  const { catastro, ...resto } = s.parcela || {};
+  const clave = JSON.stringify([s.plano, s.normativa, resto, catastro?.vertices, catastro?.entrada]);
+  if (parcelaCache.clave === clave) return parcelaCache.valor;
+  const ep = enParcela(s);
+  let valor = null;
+  if (ep) {
+    const huecos = huecosDe(s, ep.c);
+    const muebles = {};
+    valor = { c: ep.c, huecos, muebles: id => (muebles[id] ??= mueblesDe(s, ep.c, id, { huecos })) };
+  }
+  parcelaCache = { clave, valor };
+  return valor;
+}
+
 const plano = crearPlano($('#plano-svg'), {
   estado: () => s,
   planta: () => planta,
   seleccion: () => seleccion,
+  capas: () => capasPlano,
+  parcela: parcelaPlano,
+  activo: () => vista === 'plano' && planta !== 'parcela' && planta !== '3d',
+  alZoom: z => { if (planta !== 'parcela' && planta !== '3d') $('#ampliar').classList.toggle('on', z > 1); },
+  alMedir: () => pintarMedirBarra(),
   // Con la parcela, el norte de verdad: hacia dónde apunta el eje y del plano.
   norte: () => enParcela(s)?.c.phi ?? null,
   fachadas: () => enParcela(s)?.c.fachadas.map(f => f.rumbo) ?? null,
@@ -794,6 +824,17 @@ function pintarPlano() {
   pintarChips();
   const esParcela = planta === 'parcela', es3d = planta === '3d';
   $('#girar').hidden = esParcela || es3d;
+  $('#medir').hidden = esParcela || es3d;
+  $('#capas').hidden = esParcela || es3d;
+  if (esParcela || es3d) {
+    if (plano.midiendo()) plano.medir(false);
+    $('#medir').classList.remove('on');
+    $('#capas-plano').hidden = true;
+    $('#capas').classList.remove('on');
+  } else if ($('.plano-lienzo').classList.contains('ampliado')) plano.ampliar(false);
+  $('#ampliar').classList.toggle('on', esParcela ? $('.plano-lienzo').classList.contains('ampliado')
+    : es3d ? $('.plano-wrap').classList.contains('v3-grande') : plano.zoom() > 1);
+  pintarMedirBarra();
   $('#plano-svg').hidden = es3d;
   $('#plano-3d').hidden = !es3d;
   $('#plano-svg').classList.toggle('es-parcela', esParcela);
@@ -873,6 +914,7 @@ function pintarPanel() {
     <div class="pp-top"><b>${esc(p.nombre)}</b><span>${fmtN(util, 1)} m² útiles</span></div>
     ${lims.length ? `<div class="mini-barras">${lims.map(barra).join('')}</div>` : ''}
     ${avisos.length ? `<ul class="avisos">${avisos.map(a => `<li>${esc(a.texto)}</li>`).join('')}</ul>` : ''}
+    ${anchosHTML(est)}
     ${planta === 'sotano' ? '' : patronesHTML()}
     <details${panelAbierto ? ' open' : ''} id="pp-estancias"><summary>Estancias (${est.length}) · toca una en el dibujo para moverla</summary>
       <div class="list">${est.map(x => `<div class="list-item" data-elegir="${x.id}">
@@ -940,11 +982,81 @@ $('#ampliar').addEventListener('click', ev => {
     ev.currentTarget.classList.toggle('on', on);
     return;
   }
-  const on = plano.ampliar();
-  if (planta === 'parcela') vistaParcela.pintarDibujo();
+  if (planta === 'parcela') {
+    const on = plano.ampliar();
+    vistaParcela.pintarDibujo();
+    ev.currentTarget.classList.toggle('on', on);
+    toast(on ? 'Ampliado: desliza para moverte' : 'Dibujo entero');
+    return;
+  }
+  // La casa: zoom (también con dos dedos o la rueda); dos toques en el fondo, entero.
+  const on = plano.alternarZoom();
   ev.currentTarget.classList.toggle('on', on);
-  toast(on ? 'Ampliado: desliza fuera de las estancias para moverte' : 'Dibujo entero');
+  toast(on ? 'Ampliado: un dedo fuera de las estancias para moverte, dos para el zoom' : 'Dibujo entero');
 });
+
+// ── el visor: capas y medir ──
+function pintarCapas() {
+  const conParcela = !!parcelaPlano();
+  $('#capas-plano').innerHTML = `<div class="capas-cab"><b>Capas</b><button class="ghost" data-capas-cerrar aria-label="Cerrar">✕</button></div>
+    ${CAPAS.map(c => {
+      const sin = c.parcela && !conParcela;
+      return `<label class="chk capa${sin ? ' sin' : ''}"><input type="checkbox" data-capa-plano="${c.id}"${capasPlano[c.id] && !sin ? ' checked' : ''}${sin ? ' disabled' : ''}>
+        <span>${esc(c.nombre)}${sin ? ' <small>con la parcela</small>' : ''}</span></label>`;
+    }).join('')}`;
+}
+$('#capas').addEventListener('click', ev => {
+  const abre = $('#capas-plano').hidden;
+  if (abre) pintarCapas();
+  $('#capas-plano').hidden = !abre;
+  ev.currentTarget.classList.toggle('on', abre);
+});
+$('#capas-plano').addEventListener('click', ev => {
+  if (!ev.target.closest('[data-capas-cerrar]')) return;
+  $('#capas-plano').hidden = true;
+  $('#capas').classList.remove('on');
+});
+$('#capas-plano').addEventListener('change', ev => {
+  const c = ev.target.closest('[data-capa-plano]');
+  if (!c) return;
+  capasPlano = { ...capasPlano, [c.dataset.capaPlano]: c.checked };
+  guardarCapas();
+  plano.pintar();
+});
+function pintarMedirBarra() {
+  const n = plano.medidas().length, on = plano.midiendo();
+  const b = $('#medir-barra');
+  b.hidden = !on && !n;
+  if (b.hidden) return;
+  b.innerHTML = `<span>${on ? 'Toca y arrastra para medir: se pega a esquinas y bordes.' : ''}${n ? ` ${n} medida${n > 1 ? 's' : ''}.` : ''}</span>
+    ${n ? '<button class="ghost" data-medidas-borrar>Borrar</button>' : ''}${on ? '<button class="primary" data-medir-fin>Hecho</button>' : ''}`;
+}
+$('#medir').addEventListener('click', ev => {
+  const on = plano.medir();
+  ev.currentTarget.classList.toggle('on', on);
+  pintarMedirBarra();
+});
+$('#medir-barra').addEventListener('click', ev => {
+  if (ev.target.closest('[data-medidas-borrar]')) plano.borrarMedidas();
+  if (ev.target.closest('[data-medir-fin]')) { plano.medir(false); $('#medir').classList.remove('on'); }
+  pintarMedirBarra();
+});
+
+/** Lo libre de cada pasillo y las puertas que se quedan cortas, con lo que significa. */
+function anchosHTML(est) {
+  const tab = tabiquesDe(est).tabiques;
+  const anchos = anchosDePaso(est, tab);
+  const nombre = id => est.find(e => e.id === id)?.nombre || '';
+  const cortas = tabiquesEnPlano(est, tab).filter(t => t.puerta?.tipo === 'puerta' && t.puerta.ancho < PASO.puerta);
+  if (!anchos.length && !cortas.length) return '';
+  return `<div class="anchos-paso" data-verify="anchos-paso"><h4>Anchos de paso</h4>
+    ${anchos.map(a => `<div class="ancho paso-${a.estado}" data-ancho="${esc(a.id)}"><div><b>${esc(a.nombre)}</b><span>${fmtN(a.libre, 2)} m libres</span></div>
+      <small>${esc(TEXTO_PASO[a.estado])}</small></div>`).join('')}
+    ${cortas.map(t => `<div class="ancho paso-estrecho" data-puerta-corta="${esc(t.entre.join('-'))}"><div><b>Puerta ${esc(nombre(t.entre[0]))} – ${esc(nombre(t.entre[1]))}</b><span>${fmtN(t.puerta.ancho, 2)} m</span></div>
+      <small>el tabique no da para más: para una silla de ruedas, 0,80 m de paso</small></div>`).join('')}
+    <p class="hint">Libre: de tabique a tabique, que se come 5 cm por cada lado. La Comunidad de Madrid no tiene norma propia de habitabilidad: la referencia es la de Madrid capital (pasillos de 0,90 m) y, para ir en silla de ruedas, la del Código Técnico (1,20 m de paso y puertas de 0,80 m).</p>
+  </div>`;
+}
 $('#plano-panel').addEventListener('toggle', ev => {
   if (ev.target.id === 'pp-estancias') panelAbierto = ev.target.open;
 }, true);

@@ -6,7 +6,7 @@
   "description": "Levantamiento topográfico de parcela: cotas, curvas de nivel, árboles y fotografías orientadas",
   "scripts": {
     "serve": "python3 -m http.server 8899",
-    "test": "node test/geom.test.mjs && node test/casa.test.mjs && node test/energia.test.mjs && node test/parcela.test.mjs && node test/perfil.test.mjs && node test/volumen.test.mjs && node test/interior.test.mjs && node test/ahorro.test.mjs",
+    "test": "node test/geom.test.mjs && node test/casa.test.mjs && node test/energia.test.mjs && node test/parcela.test.mjs && node test/perfil.test.mjs && node test/volumen.test.mjs && node test/interior.test.mjs && node test/ahorro.test.mjs && node test/visor.test.mjs",
     "test:e2e": "node test/run-e2e.mjs",
     "three": "node scripts/three.mjs"
   },

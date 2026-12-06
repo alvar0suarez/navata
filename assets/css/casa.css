@@ -104,8 +104,8 @@ details summary{cursor:pointer;padding:10px 0 6px;color:var(--accent);font-size:
 .fantasma{fill:none;stroke:#526273;stroke-width:.05;stroke-dasharray:.25 .2}
 .sala{cursor:grab;touch-action:none}
 .sala rect{stroke-width:.06;fill-opacity:.2}
-.sala text{fill:#e6edf3;text-anchor:middle;dominant-baseline:middle;font-family:system-ui,-apple-system,sans-serif;pointer-events:none}
-.sala .sala-area{fill:#9aa7b4}
+.sala text,.sala-texto text{fill:#e6edf3;text-anchor:middle;dominant-baseline:middle;font-family:system-ui,-apple-system,sans-serif;pointer-events:none}
+.sala .sala-area,.sala-texto .sala-area{fill:#9aa7b4}
 .sala.sel rect{stroke:#fff;stroke-width:.1;fill-opacity:.38}
 .sala.choca rect{stroke:var(--danger);stroke-width:.1;stroke-dasharray:.25 .15}
 .asa{fill:#fff;stroke:#06121c;stroke-width:.07;cursor:nwse-resize;touch-action:none}
@@ -383,3 +383,52 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .docs small{display:block;color:var(--txt2);font-size:11.5px;margin-top:2px}
 .notas-lbl{display:block;font-size:12px;color:var(--txt2);margin-top:12px}
 .gremios p{font-size:13px;line-height:1.5;margin:6px 0}
+
+/* ── el plano como visor: capas, cotas, anchos de paso y medir ── */
+.deco,.deco *{pointer-events:none}
+#plano-svg.midiendo{cursor:crosshair}
+#plano-svg.midiendo .sala{cursor:crosshair}
+.muro-fachada{fill:#b9c3cd;fill-opacity:.85;stroke:none}
+.tab{stroke:#d5dde5;stroke-width:.1;stroke-linecap:butt}
+.tab.barandilla{stroke:#8fd3f4;stroke-width:.05;stroke-dasharray:.12 .08}
+.puerta-plano .hoja,.puerta-casa .hoja{stroke:#e6edf3;stroke-width:.035}
+.puerta-plano .giro{fill:none;stroke:#9aa7b4;stroke-width:.02;stroke-dasharray:.08 .06}
+.hueco-muro{fill:#0a0e13;stroke:none}
+.ventana-plano .vidrio{stroke:#8fd3f4;stroke-width:.06}
+.puerta-casa .hueco-muro{fill:#0a0e13}
+.mueble-forma{fill:#e6edf3;fill-opacity:.07;stroke:#c9d3dd;stroke-width:.025}
+.m-cama .mueble-forma,.m-sofa .mueble-forma{fill-opacity:.12}
+.cota{stroke:#f2d479;fill:none}
+.cota text{fill:#f2d479;stroke:#0a0e13;paint-order:stroke;text-anchor:middle;dominant-baseline:central;font-family:system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+.cota.interior{stroke:#c7b26a;opacity:.85}
+.cota.interior text{fill:#e9d48a}
+.cota.general text{font-weight:650}
+.cota.paso-accesible{stroke:var(--accent2)}.cota.paso-accesible text{fill:var(--accent2)}
+.cota.paso-justo{stroke:var(--warn)}.cota.paso-justo text{fill:var(--warn)}
+.cota.paso-estrecho{stroke:var(--danger)}.cota.paso-estrecho text{fill:var(--danger)}
+.cota.paso text{font-weight:700}
+.cota.medida{stroke:#fff}.cota.medida text{fill:#fff;font-weight:700}
+.cota.medida.viva{stroke:var(--accent)}.cota.medida.viva text{fill:var(--accent)}
+.iman{fill:var(--accent);stroke:#fff;stroke-width:.02}
+.puerta-corta{fill:var(--danger);stroke:#0a0e13;paint-order:stroke;text-anchor:middle;font-weight:700;font-family:system-ui,sans-serif}
+.rumbo-plano{pointer-events:none}
+.icon-btn.on{border-color:var(--accent);color:var(--accent)}
+.capas-plano{position:absolute;top:8px;left:8px;z-index:5;background:rgba(23,29,38,.96);border:1px solid var(--line);border-radius:12px;padding:6px 12px 8px;max-height:calc(100% - 16px);overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.capas-plano[hidden],.medir-barra[hidden]{display:none}
+.capas-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+.capas-cab button{padding:4px 8px}
+.capa{padding:5px 0!important;font-size:13px}
+.capa.sin{color:var(--txt2)}
+.capa small{color:var(--txt2);font-size:11px;margin-left:4px}
+.medir-barra{position:absolute;left:8px;max-width:calc(100% - 16px);bottom:8px;z-index:5;display:flex;align-items:center;gap:8px;background:rgba(23,29,38,.96);border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:12.5px;color:var(--txt)}
+.medir-barra span{flex:1;min-width:0}
+.medir-barra button{padding:6px 10px;font-size:12.5px}
+.anchos-paso{margin:10px 0 4px}
+.anchos-paso h4{margin:0 0 6px;font-size:13.5px}
+.ancho{padding:7px 0 7px 10px;border-left:3px solid var(--txt2);margin:6px 0}
+.ancho div{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.ancho div span{font-variant-numeric:tabular-nums;font-weight:650}
+.ancho small{display:block;color:var(--txt2);font-size:12px;margin-top:2px;line-height:1.4}
+.ancho.paso-accesible{border-color:var(--accent2)}.ancho.paso-accesible span{color:var(--accent2)}
+.ancho.paso-justo{border-color:var(--warn)}.ancho.paso-justo span{color:var(--warn)}
+.ancho.paso-estrecho{border-color:var(--danger)}.ancho.paso-estrecho span{color:var(--danger)}

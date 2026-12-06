@@ -31,10 +31,14 @@
       <div class="plano-wrap">
         <div class="plano-barra">
           <div class="chips" id="plantas"></div>
+          <button class="icon-btn small" id="medir" title="Medir" aria-label="Medir">📏</button>
+          <button class="icon-btn small" id="capas" title="Capas" aria-label="Capas">≣</button>
           <button class="icon-btn small" id="ampliar" title="Ampliar el dibujo" aria-label="Ampliar el dibujo">⤢</button>
           <button class="icon-btn small" id="girar" title="Girar el dibujo" aria-label="Girar el dibujo">⟳</button>
         </div>
-        <div class="plano-lienzo"><svg id="plano-svg" xmlns="http://www.w3.org/2000/svg"></svg><div id="plano-3d" class="plano-3d" hidden></div></div>
+        <div class="plano-lienzo"><svg id="plano-svg" xmlns="http://www.w3.org/2000/svg"></svg><div id="plano-3d" class="plano-3d" hidden></div>
+          <div class="capas-plano" id="capas-plano" hidden></div>
+          <div class="medir-barra" id="medir-barra" hidden></div></div>
         <div class="plano-panel" id="plano-panel"></div>
       </div>
     </section>

@@ -91,6 +91,77 @@ await p.waitForTimeout(150);
 ok('el área se actualiza al cambiar la medida', (await p.textContent('#est-area')).startsWith('18'));
 await p.click('#est-ok');
 
+// ── el plano como visor: capas, anchos de paso, medir y zoom ──
+const svgCaja = () => p.$eval('#plano-svg', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+ok('dibuja muros, tabiques y puertas', (await p.$$('#plano-svg [data-capa="tabiques"] .tab')).length > 4
+  && (await p.$$('#plano-svg .puerta-plano')).length > 0);
+ok('cotas de cada estancia y generales', (await p.$$('#plano-svg [data-cota]')).length > 8 && await p.$('#plano-svg [data-cota="largo"]') !== null);
+ok('el ancho libre de cada pasillo, con su aviso', (await p.$$('#plano-svg [data-paso]')).length >= 1);
+ok('el panel explica los anchos de paso', (await p.textContent('[data-verify="anchos-paso"]')).includes('m libres'));
+const estadosPaso = await p.$$eval('#plano-svg [data-paso]', n => n.map(x => x.dataset.estado));
+ok('cada ancho dice si es estrecho, justo o accesible', estadosPaso.every(e => ['estrecho', 'justo', 'accesible'].includes(e)), estadosPaso.join());
+await p.click('#capas');
+ok('las capas se abren', await p.isVisible('#capas-plano'));
+ok('sin parcela, ventanas y muebles no se pueden encender', await p.$eval('[data-capa-plano="ventanas"]', i => i.disabled)
+  && await p.$eval('[data-capa-plano="muebles"]', i => i.disabled));
+await p.click('[data-capa-plano="cotas"]');
+ok('apagar las cotas las quita del dibujo', await p.$('#plano-svg [data-capa="cotas"]') === null);
+const guardadas = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.plano.capas')));
+ok('las capas se guardan en este móvil, no en el proyecto', guardadas.cotas === false);
+await p.click('[data-capa-plano="cotas"]');
+await p.screenshot({ path: `${OUT}/casa-plano-capas.png` });
+await p.click('[data-capas-cerrar]');
+ok('y se cierran', !(await p.isVisible('#capas-plano')));
+// medir: se pega a los bordes y va recto
+await p.click('#medir');
+ok('medir: la barra dice cómo', (await p.textContent('#medir-barra')).includes('Toca y arrastra'));
+const sv = await svgCaja();
+await p.mouse.move(sv.x + sv.w * 0.35, sv.y + sv.h * 0.32);
+await p.mouse.down();
+await p.mouse.move(sv.x + sv.w * 0.62, sv.y + sv.h * 0.33, { steps: 8 });
+await p.mouse.up();
+await p.waitForTimeout(100);
+ok('una medida en el dibujo', (await p.getAttribute('#plano-svg', 'data-medidas')) === '1');
+const largoMedido = Number(await p.getAttribute('#plano-svg [data-medida="0"]', 'data-largo'));
+ok('con lo que mide, en metros', largoMedido > 1 && largoMedido < 8, String(largoMedido));
+ok('y recta aunque el dedo no lo vaya', !(await p.textContent('#plano-svg [data-medida="0"]')).includes('×'));
+ok('medir no mueve estancias', (await p.$$('#plano-svg .sala.sel')).length === 0);
+await p.screenshot({ path: `${OUT}/casa-plano-medir.png` });
+await p.click('[data-medidas-borrar]');
+ok('borrar quita las medidas', (await p.getAttribute('#plano-svg', 'data-medidas')) === '0');
+await p.click('[data-medir-fin]');
+ok('«Hecho» sale de medir', !(await p.isVisible('#medir-barra')) && !(await p.$eval('#medir', b => b.classList.contains('on'))));
+// zoom: con el botón, con la rueda y con dos dedos
+await p.click('#ampliar');
+ok('el botón amplía el plano', Number(await p.getAttribute('#plano-svg', 'data-zoom')) > 2);
+await p.click('#ampliar');
+ok('y vuelve a verlo entero', Number(await p.getAttribute('#plano-svg', 'data-zoom')) === 1);
+await p.mouse.move(sv.x + sv.w / 2, sv.y + sv.h / 2);
+await p.mouse.wheel(0, -400);
+await p.waitForTimeout(200);
+ok('la rueda amplía', Number(await p.getAttribute('#plano-svg', 'data-zoom')) > 1.3);
+await p.click('#ampliar');
+const cdp = await ctx.newCDPSession(p);
+const cx = sv.x + sv.w / 2, cy = sv.y + sv.h / 2;
+const toque = (type, d) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: cx - d, y: cy, id: 1 }, { x: cx + d, y: cy, id: 2 }] });
+await toque('touchStart', 30);
+for (const d of [45, 60, 80, 100]) { await toque('touchMove', d); await p.waitForTimeout(16); }
+await toque('touchEnd', 0);
+await p.waitForTimeout(150);
+const zPinza = Number(await p.getAttribute('#plano-svg', 'data-zoom'));
+ok('con dos dedos se amplía', zPinza > 2.5, String(zPinza));
+ok('y el botón lo marca', await p.$eval('#ampliar', b => b.classList.contains('on')));
+await p.screenshot({ path: `${OUT}/casa-plano-zoom.png` });
+const vb0 = await p.getAttribute('#plano-svg', 'viewBox');
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sv.x + 8, y: cy, id: 3 }] });
+for (const d of [20, 40, 60]) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: sv.x + 8 + d, y: cy + d / 2, id: 3 }] }); await p.waitForTimeout(16); }
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+ok('con zoom, un dedo en el fondo desplaza', (await p.getAttribute('#plano-svg', 'viewBox')) !== vb0);
+await p.click('#ampliar');
+ok('el botón vuelve a verlo entero', Number(await p.getAttribute('#plano-svg', 'data-zoom')) === 1);
+const anchoPlano = await p.$eval('#view-plano', el => el.scrollWidth - el.clientWidth);
+ok('el plano cabe a lo ancho', anchoPlano <= 1, String(anchoPlano));
+
 // ── obra › partidas: cambiar un precio ──
 await p.click('[data-view="obra"]');
 ok('Obra vuelve a donde estabas', await p.isVisible('[data-cal="chimenea"]'));
