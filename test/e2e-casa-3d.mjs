@@ -107,7 +107,9 @@ await p.waitForFunction(() => +document.querySelector('#plano-3d').dataset.vecin
 ok('las casas de alrededor llegan del Catastro, y en la vendida, lo que se podría construir', pedidasCatastro === 2 && (await ds()).vecinos === '2', (await ds()).vecinos);
 await p.waitForFunction(() => +document.querySelector('#plano-3d').dataset.arbolesFoto > 0, null, { timeout: 20000 });
 ok('los árboles de alrededor, estimados de la foto aérea', +(await ds()).arbolesFoto >= 3, (await ds()).arbolesFoto);
-const arbolesGuardados = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')).parcela.catastro.entorno.arboles);
+// se guarda poco después (cada cambio espera un momento antes de escribirse): se espera a que esté
+await p.waitForFunction(() => JSON.parse(localStorage.getItem('navata.casa.v1'))?.parcela?.catastro?.entorno?.arboles?.lista?.length > 0, null, { timeout: 10000 }).catch(() => {});
+const arbolesGuardados = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1'))?.parcela?.catastro?.entorno?.arboles);
 ok('y se guardan en el proyecto, con su fuente', arbolesGuardados?.lista?.length >= 3 && /foto aérea/.test(arbolesGuardados.fuente));
 await p.waitForTimeout(600);
 const ent = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')).parcela.catastro.entorno);
