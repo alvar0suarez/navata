@@ -82,6 +82,37 @@ const rumbos = await p.$$eval('#plano-svg .rumbo-plano', n => n.map(x => x.textC
 ok('y cada lado de la casa dice hacia dónde mira', rumbos.join(' ') === 'ESE NNE ONO SSO', rumbos.join(' '));
 await p.screenshot({ path: `${OUT}/casa-plano-norte.png` });
 
+// distribuciones: la de ahora y otra guardada; cambiar no pierde ninguna
+await p.waitForTimeout(600); // lo último que se cambió, ya guardado
+await p.evaluate(() => {
+  const s = JSON.parse(localStorage.getItem('navata.casa.v1'));
+  const otra = JSON.parse(JSON.stringify(s.plano));
+  for (const pl of otra.plantas) for (const e of pl.estancias) e.h = Math.round(e.h * 0.9 * 10) / 10;
+  s.plano.nombre = 'La mía';
+  s.distribuciones = [{ id: 'd-estrecha', nombre: 'Más estrecha', autor: 'Claude', fecha: '2026-12-06', nota: 'Para probar.', plano: otra }];
+  localStorage.setItem('navata.casa.v1', JSON.stringify(s));
+});
+await p.reload({ waitUntil: 'networkidle' });
+await p.click('[data-view="plano"]');
+await p.click('[data-planta="baja"]');
+await p.$eval('[data-exp="distribuciones"] > summary', el => el.scrollIntoView({ block: 'center' }));
+await p.click('[data-exp="distribuciones"] > summary');
+ok('las distribuciones, con la que usas', (await p.textContent('[data-verify="distribuciones"] summary')).includes('«La mía»'));
+ok('cada una dice si cabe y dónde da la puerta', /cabe en la parcela/.test(await p.textContent('[data-dist="d-estrecha"]'))
+  && /puerta a /.test(await p.textContent('[data-dist="d-estrecha"]')));
+const antesBaja = await p.textContent('[data-planta="baja"] small');
+await p.click('[data-dist-usar="d-estrecha"]');
+await p.waitForTimeout(150);
+ok('usar otra la pone en uso', (await p.textContent('[data-verify="distribuciones"] summary')).includes('«Más estrecha»')
+  && (await p.textContent('[data-planta="baja"] small')) !== antesBaja, antesBaja);
+ok('el desplegable sigue abierto', await p.$eval('[data-exp="distribuciones"]', d => d.open));
+ok('y la de antes queda guardada', (await p.textContent('[data-verify="distribuciones"]')).includes('La mía'));
+await p.screenshot({ path: `${OUT}/casa-distribuciones.png` });
+const vuelta = await p.$eval('[data-dist]', el => el.dataset.dist);
+await p.click(`[data-dist-usar="${vuelta}"]`);
+await p.waitForTimeout(150);
+ok('se puede volver a la de antes', (await p.textContent('[data-verify="distribuciones"] summary')).includes('«La mía»'));
+
 // energía: la teja solar mira a donde dice la parcela
 await p.click('[data-view="energia"]');
 await p.click('#energia [data-sec="tejado"] > summary');

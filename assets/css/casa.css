@@ -288,3 +288,14 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .quien{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg2)}
 .quien p{margin:5px 0 0;font-size:12.5px;line-height:1.45}
 .badge.quien-tu{color:var(--accent2)}.badge.quien-empresa{color:var(--txt2)}.badge.quien-medias{color:var(--accent)}
+
+/* ── distribuciones ── */
+.dist{margin-top:8px;padding:9px 11px;border:1px solid var(--line);border-radius:11px;background:var(--bg2)}
+.dist.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.dist .hint{margin:4px 0 0}
+.dist-cab{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:13.5px}
+.dist-cab .hint{margin:0;white-space:nowrap}
+.dist-nombre{display:block;font-size:12px;color:var(--txt2)}
+.dist-nombre input{margin-top:4px;width:100%}
+.dist-mal{color:var(--warn)}
+.dist .btn-row{margin-top:8px}

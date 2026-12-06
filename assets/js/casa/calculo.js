@@ -3,7 +3,7 @@
 // dos den lo mismo. Funciones puras: se prueban en test/casa.test.mjs.
 
 import { PARTIDAS, CALIDADES, GRUPOS, NORMATIVA } from './modelo.js';
-import { tieneParcela, geometria, colocar, tejadoSolar, parcelaDe } from './parcela.js';
+import { tieneParcela, geometria, colocar, tejadoSolar, parcelaDe, fachadasDe } from './parcela.js';
 
 const E = [0, 1, 2]; // escenarios: recomendada, contenida, alta
 const suma = a => a.reduce((t, v) => t + v, 0);
@@ -54,6 +54,24 @@ export function enParcela(s) {
   const g = geometria(s.parcela.catastro);
   const c = colocar(s, g, huella(s), { ...NORMATIVA, ...(s.normativa || {}) });
   return { g, c, t: tejadoSolar(s, c) };
+}
+
+/**
+ * Cómo sale una distribución con el resto del proyecto: superficies, si cumple,
+ * si cabe en la parcela, si la puerta da a la calle y lo que cuesta.
+ */
+export function resumenPlano(s, plano) {
+  const t = { ...s, plano };
+  const sup = superficies(t);
+  const ch = comprobaciones(t, sup);
+  const ep = enParcela(t);
+  const rec = plano.plantas.find(p => p.id === 'baja')?.estancias.find(e => /recib|entrada|vest[ií]bulo/i.test(e.nombre));
+  const edif = ch.limites.find(l => l.id === 'edificabilidad');
+  return {
+    util: sup.utilSobre, construida: sup.construida, cumple: !edif || edif.valor <= edif.max,
+    cabe: ep ? ep.c.cabe : null, puerta: ep && rec ? fachadasDe(rec, ep.c).some(f => f.delante === 'calle') : null,
+    avisos: ch.avisos.length, total: presupuesto(t).resumen[s.escenario ?? 0].total,
+  };
 }
 
 /** Hacia dónde mira la teja solar (grados desde el sur, + al oeste): de la parcela o la de Energía. */
