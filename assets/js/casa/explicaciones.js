@@ -169,6 +169,12 @@ export const NIVELES = {
     rec: 'Piedra en baños y escalera, grifería de diseño.',
     alta: 'Piedra natural en los suelos principales, grifería y luminarias de autor.',
   },
+  preinstalaciones: {
+    cont: 'Lo que marcas «Dejar preparado», con lo justo de cada preinstalación: los tubos, los huecos y la reserva en el cuadro.',
+    rec: 'Lo que marcas «Dejar preparado», con tubos, huecos y circuitos como los pondría un buen instalador.',
+    alta: 'Lo mismo con holgura: tubos más gruesos, más reserva en el cuadro y huecos más grandes para lo que venga.',
+    clave: 'Con la obra abierta, un tubo es un tubo; con la casa hecha, es abrir paredes, techos y cambiar el cuadro.',
+  },
   seguridad: {
     cont: 'Seguridad y salud, gestión de residuos, limpieza y ensayos del control de calidad.',
     rec: 'Seguridad y salud, gestión de residuos, limpieza y ensayos del control de calidad.',

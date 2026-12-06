@@ -47,6 +47,17 @@
         </provider>
     </application>
 
+    <!--
+        Desde Android 11 hay que declarar a qué apps se va a llamar: sin esto, el móvil
+        diría que no tiene dictado por voz aunque lo tenga. No hace falta permiso de
+        micrófono: graba el reconocedor del sistema, no Navata.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Para instalar la versión nueva encima de la que hay. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

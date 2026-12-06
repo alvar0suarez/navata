@@ -380,6 +380,7 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .docs li{padding:7px 0;border-bottom:1px solid var(--line);margin:0}
 .docs li:last-child{border-bottom:none}
 .docs a{color:var(--accent);text-decoration:none}
+.enlaces-paso a{color:var(--accent)}
 .docs small{display:block;color:var(--txt2);font-size:11.5px;margin-top:2px}
 .notas-lbl{display:block;font-size:12px;color:var(--txt2);margin-top:12px}
 .gremios p{font-size:13px;line-height:1.5;margin:6px 0}
@@ -506,3 +507,43 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .pm-banco{color:#3ccfb0}
 
 .enlaces-paso .docs{list-style:none;padding-left:0;margin:4px 0}
+
+/* ── notas, «Dejar preparado» y mantenimiento en cada calidad ── */
+.apunte{margin-top:8px}
+.apunte-acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.apunte-acciones:empty{display:none}
+.nota-cal{width:100%;min-height:54px;font-size:13px;line-height:1.45;resize:vertical}
+.preparar{margin-top:10px;padding:8px 10px;border:1px dashed var(--line);border-radius:10px}
+.preparar.on{border-style:solid;border-color:var(--accent2)}
+.prep-chk{display:flex;flex-direction:row;gap:10px;align-items:center;font-size:13px;color:var(--txt);cursor:pointer;margin:0}
+.prep-chk input{width:20px;height:20px;margin:0;padding:0;flex:0 0 auto;accent-color:var(--accent2)}
+.prep-coste{color:var(--txt2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.prep-que{margin:6px 0;padding-left:18px;font-size:12.5px;line-height:1.45}
+.prep-lista{list-style:none;margin:0;padding:0}
+.prep-lista li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.prep-lista .num{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--txt2)}
+.mant-delta{font-size:12.5px;line-height:1.45;color:var(--txt2);margin:8px 0 0}
+.mant-delta button{background:none;border:0;padding:0 2px;margin:0;color:var(--accent);font-size:inherit;text-decoration:underline;min-height:0;width:auto}
+
+/* ── Obra › Mantenimiento ── */
+.mant-cifras{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.mant-cifras div{background:var(--panel2);border-radius:10px;padding:8px 10px}
+.mant-cifras b{display:block;font-size:17px;font-variant-numeric:tabular-nums;color:var(--txt)}
+.mant-cifras span{display:block;font-size:11.5px;line-height:1.3;color:var(--txt2)}
+.mant-auto{font-size:13px;line-height:1.45;margin:6px 0 0}
+.mant-decidir{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.45}
+.mant-decidir li{margin-bottom:6px}
+.mant-el{border-top:1px solid var(--line)}
+.mant-el>summary{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:13.5px;padding:10px 0;cursor:pointer;list-style:none}
+.mant-el>summary::-webkit-details-marker{display:none}
+.mant-nombre::before{content:'▸ ';color:var(--txt2)}
+.mant-el[open] .mant-nombre::before{content:'▾ '}
+.mant-num{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--txt2);font-size:12.5px}
+.mant-tareas,.mant-autos{list-style:none;margin:2px 0 6px;padding:0}
+.mant-tareas li,.mant-autos li{display:flex;flex-direction:column;gap:2px;padding:5px 0;font-size:13px;line-height:1.4}
+.mant-tareas .hint,.mant-autos .hint{margin:0}
+.mant-sub{font-size:11.5px;font-weight:650;color:var(--txt2);margin:8px 0 0;text-transform:uppercase;letter-spacing:.04em}
+.mant-mes{padding:8px 0;border-top:1px solid var(--line)}
+.mant-mes:first-of-type{border-top:0}
+.mant-mes.ahora>b{color:var(--accent2)}
+.mant-mes ul{margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.45}

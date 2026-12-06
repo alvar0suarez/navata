@@ -83,9 +83,12 @@ export function mezclar(guardado) {
     s.distribuciones = guardado.distribuciones.filter(d => d && Array.isArray(d.plano?.plantas) && d.plano.plantas.length);
   // Las ofertas que te han hecho, tal cual: tampoco tienen valor de partida.
   if (Array.isArray(guardado.ofertas)) s.ofertas = guardado.ofertas.filter(o => o && typeof o === 'object');
+  // Tus notas y lo que dejas preparado en cada calidad (preparar.js): un objeto por calidad.
+  if (esObjeto(guardado.apuntes))
+    s.apuntes = Object.fromEntries(Object.entries(guardado.apuntes).filter(([, v]) => esObjeto(v)));
   // Lo que esta versión no conoce (lo trae una más nueva o lo puso Claude en GitHub)
   // se guarda tal cual: tirarlo sería borrarlo de GitHub en la siguiente sincronización.
-  for (const [k, v] of Object.entries(guardado)) if (!(k in s) && k !== 'tipo' && k !== 'version') s[k] = v;
+  for (const [k, v] of Object.entries(guardado)) if (!(k in s) && k !== 'tipo' && k !== 'version' && k !== 'apuntes') s[k] = v;
   s.pasos = { ...base.pasos };
   for (const [id, v] of Object.entries(guardado.pasos || {})) if (s.pasos[id]) s.pasos[id] = { ...s.pasos[id], ...v };
   return s;

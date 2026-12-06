@@ -109,7 +109,7 @@ ok('coste del huerto en Calidades: equipos y cuarto', costeCalidad(CALIDADES.fin
 const cont = presupuesto(estadoInicial());
 ok('Contenida: una batería más sencilla, no ninguna', cont.linea.bateria.importes[1] === 15 * 450, cont.linea.bateria.importes[1]);
 ok('Contenida: fancoils solo en salón y dormitorio principal', cont.linea.fancoils.importes[1] === 4500);
-const ceros = PARTIDAS.filter(p => !p.porcentaje && p.precios.some(v => !(v > 0))).map(p => p.id);
+const ceros = PARTIDAS.filter(p => !p.porcentaje && !p.calculada && p.precios.some(v => !(v > 0))).map(p => p.id);
 ok('ninguna partida vale 0 € en un escenario: lo que no se quiere se quita en Calidades', ceros.length === 0, ceros.join(', '));
 const cigs = estadoInicial();
 cigs.energia.solar.tecnologia = 'cigs';

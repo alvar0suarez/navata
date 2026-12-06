@@ -6,6 +6,17 @@ const OUT = process.env.SHOT_DIR || 'test/screenshots';
 mkdirSync(OUT, { recursive: true });
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const ctx = await b.newContext({ viewport: { width: 412, height: 870 }, deviceScaleFactor: 2, hasTouch: true });
+// Un reconocedor de voz de mentira: lo que «dices» llega al momento.
+await ctx.addInitScript(() => {
+  window.SpeechRecognition = class {
+    start() {
+      setTimeout(() => {
+        this.onresult?.({ results: [[{ transcript: 'y prever el coche como batería' }]] });
+        this.onend?.();
+      }, 30);
+    }
+  };
+});
 const p = await ctx.newPage();
 const errs = []; p.on('pageerror', e => errs.push('pageerror: ' + e.message));
 p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
@@ -97,6 +108,68 @@ await p.click('[data-cal="chimenea"] [data-v="no"]');
 const anchoCal = await p.$eval('#calidades', el => el.scrollWidth - el.clientWidth);
 ok('con todo desplegado, nada se sale a lo ancho', anchoCal <= 1, String(anchoCal));
 await p.click('#calidades .seg-esc [data-esc="0"]');
+
+// ── lo que dices que no, pero quieres poder poner: notas, dictado y «Dejar preparado» ──
+await p.click('[data-cal="bateria"] [data-v="no"]');
+await p.waitForSelector('[data-prep="bateria"]');
+ok('con la batería en No, se puede dejar preparada', await p.isVisible('[data-preparar="bateria"]'));
+ok('y yo la prepararía', (await p.textContent('[data-prep="bateria"]')).includes('Yo: prepárala'));
+ok('en Sí no se ofrece preparar nada', !(await p.$('[data-prep="aerotermia"]')));
+const sinPrep = euros(await p.textContent('.fijo b'));
+await p.$eval('[data-preparar="bateria"]', el => el.scrollIntoView({ block: 'center' }));
+await p.click('[data-preparar="bateria"]');
+await p.waitForTimeout(150);
+const conPrep = euros(await p.textContent('.fijo b'));
+ok('dejarla preparada suma al total', conPrep > sinPrep, `${sinPrep} → ${conPrep}`);
+ok('avisa de cuánto', (await p.textContent('#toast')).includes('Se deja preparado'));
+ok('y sale arriba, en lo que dejas preparado', (await p.textContent('.apuntes-resumen')).includes('Batería'));
+await p.$eval('[data-exp="prep-bateria"] > summary', el => el.scrollIntoView({ block: 'center' }));
+await p.click('[data-exp="prep-bateria"] > summary');
+const prepTxt = await p.textContent('[data-exp="prep-bateria"]');
+ok('dice qué se deja hecho, dónde y lo que viene', /Dónde:/.test(prepTxt) && /Lo que viene:/.test(prepTxt) && /sodio/.test(prepTxt));
+await p.click('[data-nota-abrir="bateria"]');
+ok('«Nota» abre dónde escribir, con el foco puesto', await p.evaluate(() => document.activeElement?.dataset.notaCal === 'bateria'));
+await p.fill('[data-nota-cal="bateria"]', 'Dejar el hueco junto al inversor');
+await p.click('[data-dictar="bateria"]');
+await p.waitForFunction(() => /coche/.test(document.querySelector('[data-nota-cal="bateria"]')?.value || ''), null, { timeout: 3000 });
+const nota = await p.inputValue('[data-nota-cal="bateria"]');
+ok('lo dictado se añade a la nota, como una frase', nota === 'Dejar el hueco junto al inversor. Y prever el coche como batería.', nota);
+await p.screenshot({ path: `${OUT}/casa-calidades-preparar.png` });
+await p.click('[data-cal="bateria"] [data-v="si"]');
+await p.waitForTimeout(150);
+ok('con Sí ya no hay nada que preparar', !(await p.$('[data-preparar="bateria"]')));
+ok('pero la nota sigue', (await p.inputValue('[data-nota-cal="bateria"]')).includes('hueco'));
+ok('y la preinstalación sale del total', euros(await p.textContent('.fijo b')) !== conPrep);
+const anchoPrep = await p.$eval('#calidades', el => el.scrollWidth - el.clientWidth);
+ok('notas y preparar caben a lo ancho', anchoPrep <= 1, String(anchoPrep));
+
+// ── lo que pide cada cosa cuando la casa esté hecha ──
+const deltaMonta = await p.textContent('[data-mant-delta="montacoches"]');
+ok('cada calidad dice cuánto mantenimiento añade', /1\.500 €\/año/.test(deltaMonta), deltaMonta.trim());
+await p.click('#calidades .seg-sub [data-ir="mantenimiento"]');
+await p.waitForSelector('.mant-resumen');
+ok('Obra › Mantenimiento: horas y euros al año', Number(await p.$eval('.mant-resumen', el => el.dataset.mantHoras)) > 20
+  && Number(await p.$eval('.mant-resumen', el => el.dataset.mantEuros)) > 1000);
+ok('y bajan automatizando', Number(await p.$eval('.mant-resumen', el => el.dataset.mantAuto)) < Number(await p.$eval('.mant-resumen', el => el.dataset.mantHoras)));
+ok('lo que conviene decidir ya, en obra', (await p.$$('.mant-decidir li')).length >= 5 && (await p.textContent('.mant-decidir')).includes('autolimpiable'));
+ok('las ventanas, con sus tareas', await p.isVisible('[data-mant="vidrios"]'));
+await p.click('[data-mant="vidrios"] > summary');
+const vidTxt = await p.textContent('[data-mant="vidrios"]');
+ok('las correderas minimalistas piden limpiar los carriles', vidTxt.includes('carriles'));
+ok('y dice qué cuesta automatizar y cuánto quita', await p.isVisible('[data-mant="vidrios"] [data-auto="robot"]') && /te quita/.test(vidTxt));
+ok('el año, mes a mes', (await p.$$('.mant-mes')).length >= 8 && (await p.textContent('#mantenimiento')).includes('Noviembre'));
+ok('la pestaña Obra sigue marcada', await p.$eval('[data-view="obra"]', b => b.classList.contains('active')));
+await p.screenshot({ path: `${OUT}/casa-mantenimiento.png` });
+const anchoMant = await p.$eval('#mantenimiento', el => el.scrollWidth - el.clientWidth);
+ok('Mantenimiento cabe a lo ancho', anchoMant <= 1, String(anchoMant));
+const eurosConMonta = Number(await p.$eval('.mant-resumen', el => el.dataset.mantEuros));
+await p.click('#mantenimiento .seg-sub [data-ir="calidades"]');
+await p.click('[data-cal="montacoches"] [data-v="no"]');
+await p.click('#calidades .seg-sub [data-ir="mantenimiento"]');
+const eurosSinMonta = Number(await p.$eval('.mant-resumen', el => el.dataset.mantEuros));
+ok('sin montacoches, el mantenimiento baja su contrato', eurosConMonta - eurosSinMonta >= 1400, `${eurosConMonta} → ${eurosSinMonta}`);
+await p.click('#mantenimiento .seg-sub [data-ir="calidades"]');
+await p.click('[data-cal="montacoches"] [data-v="si"]');
 
 // ── plano: elegir y mover una estancia ──
 await p.click('[data-view="plano"]');
@@ -357,6 +430,8 @@ ok('se guardan las tareas hechas', guardado.pasos.geotecnico.tareas?.join() === 
 ok('y lo que delegas', guardado.pasos.hipoteca.delego === true);
 ok('se guarda el plano', guardado.plano.plantas[1].estancias.find(e => e.id === 'b3').w === 3.6);
 ok('se guarda la energía', guardado.energia.bateria.kwh === 10 && guardado.calidades.huerto === 'si');
+ok('se guardan tus notas y lo que dejas preparado', guardado.apuntes?.bateria?.nota?.includes('coche') && guardado.apuntes.bateria.preparar === true,
+  JSON.stringify(guardado.apuntes));
 
 // ── frente a lo que te han ofrecido ──
 await p.evaluate(() => {

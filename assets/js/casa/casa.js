@@ -19,7 +19,9 @@ import { versionesDe, ultimaVersion, versionar, volverA, diferencias, lineasCamb
 import { calendario, finanzasDe, ticksEuros, eurosCorto, FASES } from './pagos.js';
 import { patronesDe, deseosDe } from './patrones.js';
 import { ahorroDe, alternarTarea, expedienteDe, PUEDES } from './ahorro.js';
-import { enApk } from '../nativo.js';
+import { enApk, puedeDictar, dictar } from '../nativo.js';
+import { PREPARAR, apunteDe, sePuedePreparar, preparadas, ponerNota, anadirDictado, alternarPreparar, notasDe } from './preparar.js';
+import { planMantenimiento, mantenimientoDe, calendarioMantenimiento, frecuencia, MESES } from './mantenimiento.js';
 import { vigilarApk, comprobarApk } from '../actualizacion.js';
 import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
   topografia, olvidarBases, canon, REPO_POR_DEFECTO } from '../perfil.js';
@@ -487,13 +489,81 @@ $('#resumen').addEventListener('pointermove', tocarGrafica);
 $('#resumen').addEventListener('pointerdown', tocarGrafica);
 
 // ══════════════════ CALIDADES ══════════════════
-const subObra = () => `<div class="seg seg-sub">${[['calidades', 'Calidades'], ['presupuesto', 'Partidas']].map(([v, t]) =>
+const subObra = () => `<div class="seg seg-sub">${[['calidades', 'Calidades'], ['presupuesto', 'Partidas'], ['mantenimiento', 'Mantenimiento']].map(([v, t]) =>
   `<button data-ir="${v}" class="${vista === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
 
 // La partida que dice qué compras en cada escenario para una calidad.
 const partidaDeCalidad = c => c.partida || DECISIONES[c.id]?.de || (NIVELES[c.id] ? c.id : null);
 
-function calidadHTML(c, e) {
+// ── notas, «Dejar preparado» y lo que pide de mantenimiento, en cada calidad ──
+const notasAbiertas = new Set();   // las que abriste para escribir (con nota, siempre abiertas)
+const horasTxt = h => (h >= 10 ? `${fmtN(Math.round(h))} h` : h >= 1 ? `${fmtN(h, 1)} h` : `${fmtN(Math.round(h * 60))} min`);
+const enlacesHTML = l => (l?.length ? `<p class="enlaces-paso">${l.map(x =>
+  `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.texto)}</a>`).join(' · ')}</p>` : '');
+
+/** Cuánto mantenimiento añade decir «Sí», para decidir sabiéndolo. */
+function mantDeltaHTML(id) {
+  const d = mantenimientoDe(s, id);
+  const signo = v => (v > 0 ? '+' : '−');
+  const partes = [];
+  if (Math.abs(d.horas) >= 0.1) partes.push(`${signo(d.horas)}${horasTxt(Math.abs(d.horas))}/año tuyas`);
+  if (Math.abs(d.euros) >= 1) partes.push(`${signo(d.euros)}${fmtEur(Math.abs(d.euros))}/año`);
+  if (Math.abs(d.reposicion) >= 1) partes.push(`${signo(d.reposicion)}${fmtEur(Math.abs(d.reposicion))}/año en reponer equipos`);
+  if (!partes.length) return '';
+  return `<p class="mant-delta" data-mant-delta="${id}">🔧 Mantenimiento con «Sí»: ${partes.join(' · ')}${
+    d.automatizable ? ' · <b>automatizable</b>' : ''} <button data-ir="mantenimiento">Ver</button></p>`;
+}
+
+/** «Dejar preparado»: solo en lo que tiene preinstalación y no está en «Sí». */
+function prepararHTML(c) {
+  if (!sePuedePreparar(s, c.id)) return '';
+  const p = PREPARAR[c.id], on = !!apunteDe(s, c.id).preparar, exp = `prep-${c.id}`;
+  return `<div class="preparar${on ? ' on' : ''}" data-prep="${c.id}">
+    <label class="prep-chk"><input type="checkbox" data-preparar="${c.id}"${on ? ' checked' : ''}>
+      <span>Dejar la instalación preparada <span class="prep-coste">${rangoEur(...p.coste)}</span>${
+        !on && p.recomendado ? ' <span class="rec">Yo: prepárala</span>' : ''}</span></label>
+    <details class="exp" data-exp="${exp}"${abierto(exp)}>
+      <summary>Qué se deja hecho, dónde y lo que viene</summary>
+      <p class="hint"><b>${esc(p.titulo)}.</b></p>
+      <ul class="prep-que">${p.que.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+      <p class="hint"><b>Dónde:</b> ${esc(p.donde)}</p>
+      <p class="hint"><b>Lo que viene:</b> ${esc(p.futuro)}</p>
+      ${enlacesHTML(p.enlaces)}
+    </details>
+  </div>`;
+}
+
+/** Tu nota de cada calidad: se escribe o se dicta, y se guarda al momento. */
+function apunteHTML(c, dictable) {
+  const nota = apunteDe(s, c.id).nota || '';
+  const abierta = !!nota || notasAbiertas.has(c.id);
+  return `<div class="apunte" data-apunte="${c.id}">
+    ${abierta ? `<textarea class="nota-cal" data-nota-cal="${c.id}" rows="2"
+      placeholder="Lo que quieres recordar de esto (lo lee Claude)">${esc(nota)}</textarea>` : ''}
+    <div class="apunte-acciones">
+      ${abierta ? '' : `<button class="ghost mini" data-nota-abrir="${c.id}">✎ Nota</button>`}
+      ${dictable ? `<button class="ghost mini" data-dictar="${c.id}">🎙 Dictar</button>` : ''}
+    </div>
+  </div>`;
+}
+
+/** Arriba de Calidades: lo que dejas preparado y tus notas, de un vistazo. */
+function apuntesResumenHTML(e) {
+  const lista = preparadas(s), notas = notasDe(s);
+  if (!lista.length && !notas.length) return '';
+  const l = r.linea.preinstalaciones;
+  return `<div class="card apuntes-resumen">
+    ${lista.length ? `<h2>Lo que dejas preparado</h2>
+      <ul class="prep-lista">${lista.map(p => `<li><span>${esc(p.nombre)}</span><span class="num">${rangoEur(...p.coste)}</span></li>`).join('')}</ul>
+      <p class="hint">Está en el presupuesto como «Preinstalaciones para más adelante»: ${fmtEur(l.importes[e])} en ${esc(ESCENARIOS[e].nombre)}.</p>` : ''}
+    ${notas.length ? `<details class="exp" data-exp="notas-cal"${abierto('notas-cal')}>
+      <summary>Tus notas (${notas.length})</summary>
+      ${notas.map(n => `<p class="hint"><b>${esc(n.nombre)}:</b> ${esc(n.nota)}</p>`).join('')}
+    </details>` : ''}
+  </div>`;
+}
+
+function calidadHTML(c, e, dictable) {
   const v = s.calidades[c.id];
   const coste = costeCalidad(c, r, e);
   const yo = c.recomendado !== v ? `<span class="rec">Yo: ${ETQ[c.recomendado]}</span>` : '';
@@ -508,6 +578,9 @@ function calidadHTML(c, e) {
     <div class="seg seg-cal" data-cal="${c.id}">${Object.keys(ETQ).map(k =>
       `<button data-v="${k}" class="${k === v ? 'on' : ''}">${ETQ[k]}</button>`).join('')}</div>
     <p class="hint">${esc(c.porque)} ${yo}</p>
+    ${mantDeltaHTML(c.id)}
+    ${prepararHTML(c)}
+    ${apunteHTML(c, dictable)}
     ${d || pid ? `<details class="exp" data-exp="${exp}"${abierto(exp)}>
       <summary>${pid ? 'Qué compras en cada escenario' : 'Qué ganas y qué pierdes'}</summary>
       ${d ? `<div class="gana-pierde"><p><b>Ganas:</b> ${esc(d.gana)}</p><p><b>Pierdes:</b> ${esc(d.pierde)}</p></div>` : ''}
@@ -520,6 +593,7 @@ function calidadHTML(c, e) {
 function pintarCalidades() {
   recordarAbiertos($('#calidades'));
   const e = esc_();
+  const dictable = puedeDictar();
   $('#calidades').innerHTML = `
     ${subObra()}
     ${segEscenario()}
@@ -533,7 +607,8 @@ function pintarCalidades() {
         ${ORDEN.map(i => `<p class="hint"><b>${ESCENARIOS[i].nombre}.</b> ${esc(IDEA_ESCENARIO[ESCENARIOS[i].id])}</p>`).join('')}
       </details>
     </div>
-    ${CALIDADES.map(c => calidadHTML(c, e)).join('')}`;
+    ${apuntesResumenHTML(e)}
+    ${CALIDADES.map(c => calidadHTML(c, e, dictable)).join('')}`;
 }
 
 $('#calidades').addEventListener('click', ev => {
@@ -550,13 +625,129 @@ $('#calidades').addEventListener('click', ev => {
   pintarCalidades();
 });
 
+$('#calidades').addEventListener('click', async ev => {
+  const ab = ev.target.closest('[data-nota-abrir]');
+  if (ab) {
+    const id = ab.dataset.notaAbrir;
+    notasAbiertas.add(id);
+    pintarCalidades();
+    $(`[data-nota-cal="${id}"]`)?.focus();
+    return;
+  }
+  const dc = ev.target.closest('[data-dictar]');
+  if (!dc) return;
+  const id = dc.dataset.dictar;
+  const nombre = CALIDADES.find(c => c.id === id)?.nombre || '';
+  dc.disabled = true;
+  if (!enApk()) toast('Habla ahora…', 6000);
+  const texto = await dictar(`Nota sobre «${nombre}»`);
+  if (!texto) {
+    dc.disabled = false;
+    toast('No he oído nada: prueba otra vez');
+    return;
+  }
+  anadirDictado(s, id, texto);
+  notasAbiertas.add(id);
+  guardarCambio();
+  pintarCalidades();
+  toast('Añadido a la nota', 2200);
+});
+$('#calidades').addEventListener('input', ev => {
+  const t = ev.target.closest('[data-nota-cal]');
+  if (!t) return;
+  ponerNota(s, t.dataset.notaCal, t.value);
+  guardarCambio();
+});
+$('#calidades').addEventListener('change', ev => {
+  const c = ev.target.closest('[data-preparar]');
+  if (!c) return;
+  const antes = r.resumen[esc_()].total;
+  alternarPreparar(s, c.dataset.preparar, c.checked);
+  recalcular();
+  const d = r.resumen[esc_()].total - antes;
+  toast(`${c.checked ? 'Se deja preparado' : 'Ya no se deja preparado'}: ${d > 0 ? '+' : d < 0 ? '−' : ''}${fmtEur(Math.abs(d))} en el total`, 2600);
+  pintarCalidades();
+});
+
+// ══════════════════ MANTENIMIENTO ══════════════════
+// Lo que pedirá la casa cuando esté hecha, con lo que has marcado en Calidades.
+const grupoCal = (titulo, items, ahora = false) => `<div class="mant-mes${ahora ? ' ahora' : ''}">
+  <b>${esc(titulo)}${ahora ? ' · este mes' : ''}</b>
+  <ul>${items.map(t => `<li>${esc(t.que)} <span class="hint">· ${esc(t.de)}${t.quien === 'un profesional' ? ' · un profesional' : ''}${
+    t.cada ? ` · ${esc(t.cada)}` : ''}</span></li>`).join('')}</ul></div>`;
+
+function elementoHTML(m) {
+  const exp = `mant-${m.id}`;
+  const cifra = [m.horas >= 0.05 ? horasTxt(m.horas) : '', m.euros >= 1 ? `${fmtEur(m.euros)}/año` : ''].filter(Boolean).join(' · ') || 'nada al año';
+  return `<details class="mant-el" data-exp="${exp}" data-mant="${m.id}"${abierto(exp)}>
+    <summary><span class="mant-nombre">${esc(m.nombre)}${m.dato ? ` <span class="hint">· ${esc(m.dato)}</span>` : ''}</span>
+      <span class="mant-num">${cifra}</span></summary>
+    ${m.tareas.length ? `<ul class="mant-tareas">${m.tareas.map(t => `<li><span>${esc(t.que)}</span>
+      <span class="hint">${frecuencia(t.veces)} · ${t.min ? `${t.min} min tuyos` : 'un profesional'}${t.pro ? ` · ${fmtEur(t.pro)} cada vez` : ''}${
+        t.mat ? ` · ${fmtEur(t.mat)} de material` : ''}${t.uso ? ' · es manejar la casa, no mantenerla' : ''}</span></li>`).join('')}</ul>` : ''}
+    ${m.auto.length ? `<p class="mant-sub">Se puede automatizar</p><ul class="mant-autos">${m.auto.map(a => `<li data-auto="${a.id}"><span>${esc(a.como)}</span>
+      <span class="hint">${a.inversion[1] ? rangoEur(...a.inversion) : 'Sin coste con la domótica'}${
+        a.horas >= 0.05 ? ` · te quita ${horasTxt(a.horas)} al año` : ''}${a.euros ? ` · ${fmtEur(a.euros)}/año menos` : ''}${
+        a.porHora ? ` · ${fmtEur(a.porHora)} por hora que te ahorra` : ''}${a.pagaEn ? ` · se paga en ${fmtN(a.pagaEn, a.pagaEn < 10 ? 1 : 0)} años` : ''}${
+        a.obra ? ' · <b>se decide en obra</b>' : ''}</span>
+      ${a.nota ? `<span class="hint">${esc(a.nota)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+    ${m.reponer.length ? `<p class="mant-sub">Reponer</p><ul class="mant-tareas">${m.reponer.map(x => `<li><span>${esc(x.que)}</span>
+      <span class="hint">cada ${x.anos} años · ${rangoEur(...x.coste)} (${fmtEur(x.porAno)}/año)</span></li>`).join('')}</ul>` : ''}
+    ${m.nota ? `<p class="hint">${esc(m.nota)}</p>` : ''}
+    ${enlacesHTML(m.enlaces)}
+  </details>`;
+}
+
+function pintarMantenimiento() {
+  recordarAbiertos($('#mantenimiento'));
+  const p = planMantenimiento(s, r);
+  const cal = calendarioMantenimiento(p);
+  const quita = p.horas - p.horasAuto;
+  const mes = new Date().getMonth();
+  $('#mantenimiento').innerHTML = `
+    ${subObra()}
+    <div class="card mant-resumen" data-mant-horas="${p.horas.toFixed(1)}" data-mant-euros="${Math.round(p.euros)}" data-mant-auto="${p.horasAuto.toFixed(1)}">
+      <h2>Tu casa, al año</h2>
+      <p class="hint">Lo que pedirá cuando esté hecha, con lo que has marcado en Calidades. Cifras orientativas, para decidir: cambia una calidad y lo ves aquí.</p>
+      <div class="mant-cifras">
+        <div><b>${horasTxt(p.horas)}</b><span>tuyas al año</span></div>
+        <div><b>${fmtEur(p.euros)}</b><span>al año en profesionales y material</span></div>
+        <div><b>${fmtEur(p.reposicion)}</b><span>al año para reponer equipos</span></div>
+      </div>
+      ${quita >= 0.5 ? `<p class="mant-auto">Automatizando lo que se puede, tus horas bajan a <b>${horasTxt(p.horasAuto)}</b>${
+        p.euros - p.eurosAuto >= 1 ? ` y pagas ${fmtEur(p.euros - p.eurosAuto)}/año menos` : ''}, con ${rangoEur(...p.inversionAuto)} de una vez.</p>` : ''}
+    </div>
+    ${p.decidir.length ? `<div class="card"><h2>Lo que conviene decidir ya, en obra</h2>
+      <p class="hint">Con la obra abierta cuesta poco, y te quita trabajo para siempre. Cuéntaselo al arquitecto.</p>
+      <ul class="mant-decidir">${p.decidir.map(d => `<li><b>${esc(d.de)}.</b> ${esc(d.texto)}</li>`).join('')}</ul></div>` : ''}
+    <div class="card"><h2>Qué pide cada cosa</h2>
+      <p class="hint">De lo que más horas te quita a lo que menos. Toca cada una para ver sus tareas, qué se puede automatizar y lo que hay que reponer.</p>
+      ${[...p.elementos].sort((a, b) => (b.horas - a.horas) || (b.euros - a.euros)).map(elementoHTML).join('')}
+    </div>
+    <div class="card"><h2>El año, mes a mes</h2>
+      ${cal.cadaSemana.length ? grupoCal('Cada semana o casi', cal.cadaSemana) : ''}
+      ${cal.cadaMes.length ? grupoCal('Cada mes', cal.cadaMes) : ''}
+      ${cal.meses.map((l, i) => (l.length ? grupoCal(MESES[i], l, i === mes) : '')).join('')}
+      ${cal.cadaPocosAnos.length ? grupoCal('Cada pocos años', cal.cadaPocosAnos) : ''}
+    </div>`;
+}
+
 // ══════════════════ PRESUPUESTO ══════════════════
-const detalleLinea = (l, e) => l.porcentaje
+const detalleLinea = (l, e) => l.texto !== undefined ? (l.texto || 'Nada marcado: se elige en Calidades') : l.porcentaje
   ? `${fmtN(l.precios[e] * 100, 1)} % de lo anterior`
   : `${fmtN(l.cantidad, l.cantidad % 1 ? 1 : 0)} ${l.p.ud} × ${fmtEur(l.efectivo[e])}`;
 
 function editorLinea(l) {
   const p = l.p;
+  if (p.calculada) {
+    const lista = preparadas(s);
+    return `<div class="pl-edit">
+      ${lista.length ? `<ul class="prep-lista">${lista.map(x => `<li><span>${esc(x.nombre)}</span><span class="num">${rangoEur(...x.coste)}</span></li>`).join('')}</ul>`
+        : '<p class="hint">No has marcado nada para dejar preparado.</p>'}
+      <p class="hint">${esc(p.nota)} Se marca en Calidades, en lo que está en «No» u «Opcional».</p>
+      <button class="ghost mini" data-ir="calidades">Ir a Calidades</button>
+    </div>`;
+  }
   if (l.porcentaje) return `<div class="pl-edit">${nivelesHTML(p.id, importePartida(l))}<p class="hint">${esc(p.nota)} El porcentaje se cambia en Supuestos.</p></div>`;
   const tocado = s.precios[p.id] || s.cantidades[p.id] !== undefined;
   const porCalidad = p.calidad || p.id === 'inversor' || p.id === 'rampa' || p.id === 'bateria';
@@ -1433,12 +1624,13 @@ function pintar() {
   else if (vista === 'plano') pintarPlano();
   else if (vista === 'calidades') pintarCalidades();
   else if (vista === 'presupuesto') pintarPresupuesto();
+  else if (vista === 'mantenimiento') pintarMantenimiento();
   else if (vista === 'energia') vistaEnergia.pintar();
   else if (vista === 'pasos') pintarPasos();
 }
 
-// Calidades y Partidas viven juntas en la pestaña Obra.
-const pestana = v => (v === 'calidades' || v === 'presupuesto' ? 'obra' : v);
+// Calidades, Partidas y Mantenimiento viven juntas en la pestaña Obra.
+const pestana = v => (v === 'calidades' || v === 'presupuesto' || v === 'mantenimiento' ? 'obra' : v);
 
 function irA(v) {
   if (v === 'obra') v = obra;

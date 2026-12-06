@@ -50,6 +50,9 @@ async function movil(nombre) {
         setTimeout(() => window.__navataGuardado(true, nombre), 20);
       },
       downloadAndInstall: (url, token) => { window.__instalar = { url, token }; },
+      // El dictado del sistema (RecognizerIntent): contesta por window.__navataDictado.
+      puedeDictar: () => true,
+      dictar: indicacion => { window.__dictado = indicacion; setTimeout(() => window.__navataDictado?.('hueco para la batería en el sótano'), 20); },
     };
   });
   await ctx.route('https://api.github.com/**', github);
@@ -99,6 +102,14 @@ ok('avisa de la versión nueva', (await p.textContent('#nueva-apk')).includes('(
 const inst = await p.evaluate(() => window.__instalar);
 ok('y la descarga sola con tu token', inst?.token === 'github_pat_prueba' && inst.url.endsWith('/assets/1'));
 
+// Dictar una nota con el reconocedor del sistema (el WebView no trae el del navegador)
+await p.click('[data-view="obra"]');
+await p.$eval('[data-dictar="bateria"]', el => el.scrollIntoView({ block: 'center' }));
+await p.click('[data-dictar="bateria"]');
+await p.waitForFunction(() => /sótano/.test(document.querySelector('[data-nota-cal="bateria"]')?.value || ''), null, { timeout: 3000 });
+ok('se dicta con el reconocedor de Android', (await p.inputValue('[data-nota-cal="bateria"]')) === 'Hueco para la batería en el sótano.'
+  && (await p.evaluate(() => window.__dictado)).includes('Batería'));
+
 // Cambiar algo más se sube solo (pasado el rato de espera)
 await p.click('[data-view="pasos"]');
 await p.click('[data-paso="cedula"]');
@@ -106,6 +117,7 @@ await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 await p.waitForFunction(() => true);
 await p.waitForTimeout(1500);
 ok('al salir de la app se sube lo último', JSON.parse(ficheros.get('perfil/casa.json').texto).pasos.cedula.estado === 'marcha');
+ok('y tu nota dictada también', JSON.parse(ficheros.get('perfil/casa.json').texto).apuntes?.bateria?.nota === 'Hueco para la batería en el sótano.');
 
 // La topografía abre la suya y no salta a la casa
 await p.goto(base + 'index.html', { waitUntil: 'networkidle' });
