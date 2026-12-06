@@ -832,6 +832,8 @@ function pintarPasos() {
               <h3>Cómo hacerlo <small>${x.hechas} de ${x.tareas.length}</small></h3>
               ${x.tareas.map(t => `<label class="tarea${t.hecha ? ' hecha' : ''}"><input type="checkbox" data-tarea="${p.id}" value="${t.id}"${t.hecha ? ' checked' : ''}><span>${esc(t.texto)}</span></label>`).join('')}
             </div>` : ''}
+            ${x?.enlaces?.length ? `<div class="enlaces-paso"><h3>Para saber más</h3><ul class="docs">${x.enlaces.map(l =>
+              `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.texto)}</a></li>`).join('')}</ul></div>` : ''}
             ${sabemosHTML(p.id, ex)}
             <label class="notas-lbl" for="nota-${p.id}">Tus notas</label>
             <textarea id="nota-${p.id}" data-nota="${p.id}" rows="2" placeholder="Fechas, contactos, lo que te digan…">${esc(st.nota)}</textarea>` : ''}

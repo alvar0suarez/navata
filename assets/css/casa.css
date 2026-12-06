@@ -366,8 +366,8 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .bonif{margin-top:10px;font-size:12.5px}
 .bonif b{color:var(--accent2)}
 .bonif.nada b{color:var(--txt2)}
-.tareas,.sabemos{margin-top:10px}
-.tareas h3,.sabemos h3{font-size:13px;margin:12px 0 4px;color:var(--txt)}
+.tareas,.sabemos,.enlaces-paso{margin-top:10px}
+.tareas h3,.sabemos h3,.enlaces-paso h3{font-size:13px;margin:12px 0 4px;color:var(--txt)}
 .tareas h3 small,.sabemos h3 small{color:var(--txt2);font-weight:400;margin-left:4px}
 .tarea{display:flex;flex-direction:row;gap:10px;align-items:flex-start;padding:6px 0;font-size:13px;line-height:1.4;color:var(--txt);cursor:pointer}
 .tarea input[type=checkbox]{margin:0;padding:0;width:20px;height:20px;flex:0 0 auto;accent-color:var(--accent2)}
@@ -504,3 +504,5 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .pm-cab,.pm-l{display:flex;justify-content:space-between;gap:10px;font-size:13px;font-variant-numeric:tabular-nums}
 .pm-l{color:var(--txt2);font-size:12.5px;padding-left:10px}
 .pm-banco{color:#3ccfb0}
+
+.enlaces-paso .docs{list-style:none;padding-left:0;margin:4px 0}

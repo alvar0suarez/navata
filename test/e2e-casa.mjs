@@ -326,6 +326,7 @@ ok('y las bonificaciones de la parte solar', ah0.bonif > 0);
 ok('el paso abierto dice lo que te ahorras y de dónde sale', (await p.textContent('[data-paso-id="geotecnico"] .ahorro-paso')).includes('Te ahorras')
   && (await p.textContent('[data-paso-id="geotecnico"] .ahorro-paso')).includes('IVA'));
 ok('y cómo se hace, tarea a tarea', (await p.$$('[data-paso-id="geotecnico"] .tarea')).length === 4);
+ok('y dónde saber más', (await p.getAttribute('[data-paso-id="geotecnico"] .enlaces-paso a', 'href')).startsWith('https://www.codigotecnico.org/'));
 await p.click('[data-paso-id="geotecnico"] .tarea >> nth=1');
 ok('marcar una tarea la tacha y pone el paso en marcha', await p.$eval('[data-paso-id="geotecnico"]',
   el => el.classList.contains('marcha') && el.querySelectorAll('.tarea.hecha').length === 1));

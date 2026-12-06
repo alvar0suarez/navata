@@ -28,6 +28,9 @@ ok('nada en negativo', ids.every(id => A.pasos[id].otro >= 0 && (A.pasos[id].bon
 ok('lo que hace una empresa no se ahorra', ids.filter(id => QUIEN[id]?.lo === 'empresa').every(id => A.pasos[id].otro === 0));
 ok('tus horas, siempre', ids.every(id => A.pasos[id].horas > 0));
 
+ok('los enlaces, todos https y con texto', ids.every(id => (AHORRO[id].enlaces || []).every(l => /^https:\/\//.test(l.url) && l.texto.length > 5)));
+ok('el geotécnico enlaza al Código Técnico', A.pasos.geotecnico.enlaces[0]?.url.includes('codigotecnico.org'));
+
 // ── las cuentas, con su IVA ──
 const ced = A.pasos.cedula;
 ok('la cédula: lo que cobraría otro más el IVA de los servicios', ced.base === 225 && ced.ivaPct === 0.21 && ced.otro === 272, `${ced.otro}`);

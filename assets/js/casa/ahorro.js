@@ -73,6 +73,7 @@ export const AHORRO = {
     otro: () => ({ base: r0(2250 * TARIFAS.margenSubcontrata), estimado: true,
       texto: 'El estudio (1.500-3.000 €) no te lo ahorras: lo exige el Código Técnico. Contratándolo tú no pagas el margen que le suma la constructora si lo encarga ella (un 10-20 %), y el informe es tuyo.' }),
     profesional: 'Lo exige el Código Técnico (DB SE-C) y lo hace un laboratorio o un técnico competente.',
+    enlaces: [{ texto: 'Código Técnico: cimientos y estudio geotécnico (DB SE-C)', url: 'https://www.codigotecnico.org/pdf/Documentos/SE/DBSE-C.pdf' }],
     tareas: [
       t('que', 'Pregunta al arquitecto qué tiene que llevar: puntos, profundidad y ensayos (con sótano, por debajo del fondo del vaciado).'),
       t('pedir', 'Pide tres presupuestos a laboratorios acreditados con esa misma descripción.'),
@@ -197,6 +198,7 @@ export const AHORRO = {
     horas: 4,
     nada: 'Va en los honorarios del arquitecto y del arquitecto técnico.',
     profesional: 'Lo firman el arquitecto y el arquitecto técnico (Ley de Ordenación de la Edificación).',
+    enlaces: [{ texto: 'El Código Técnico de la Edificación', url: 'https://www.codigotecnico.org/' }],
     tareas: [
       t('calidades', 'Comprueba que las calidades y las partidas son las que has decidido aquí.'),
       t('partidas', 'Pide el presupuesto por partidas: lo necesitan el banco y las ofertas.'),
@@ -251,6 +253,7 @@ export const AHORRO = {
     horas: 3,
     nada: 'La legalización va con la instalación, y elegir comercializadora no cuesta.',
     profesional: 'Lo legaliza un instalador autorizado (certificado de la instalación y registro).',
+    enlaces: [{ texto: 'Galapagar: pedir la bonificación del IBI por energía solar', url: 'https://sede.galapagar.es/eAdmin/Registrar.do?action=infoTramite&tipoReg=338' }],
     bonificacion: c => {
       if (!c.imp('tejaSolar')) return { importe: 0, texto: 'Sin teja solar no hay bonificación del IBI.' };
       const a = typeof c.autosuficiencia === 'function' ? c.autosuficiencia() : c.autosuficiencia;
@@ -280,6 +283,7 @@ export const AHORRO = {
     horas: 6,
     otro: () => ({ base: 500, estimado: true,
       texto: 'Una gestoría cobra unos 300-700 € + IVA por llevar el Registro y el alta en Catastro. La notaría, el Registro y el AJD se pagan igual.' }),
+    enlaces: [{ texto: 'Sede electrónica del Catastro', url: 'https://www.sedecatastro.gob.es/' }],
     tareas: [
       t('notarias', 'Pide presupuesto a dos notarías para la escritura de obra nueva.'),
       t('ajd', 'Paga el AJD (0,75 %) en la Comunidad de Madrid.'),
@@ -343,6 +347,7 @@ export function pasoAhorro(id, c) {
     texto: o?.texto || a.nada || '',
     estimado: !!o?.estimado,
     profesional: a.profesional || '',
+    enlaces: (a.enlaces || []).filter(x => /^https:\/\//.test(x.url)),
     bonificacion: a.bonificacion ? a.bonificacion(c) : null,
     horas,
     porHora: otro && horas ? r0(otro / horas) : 0,
