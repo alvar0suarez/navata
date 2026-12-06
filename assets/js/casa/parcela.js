@@ -30,8 +30,10 @@ const r2 = v => Math.round(v * 100) / 100;
 //  orientarTejado: si la orientación de la teja solar sale de aquí (si no, la de Energía).
 //  subida: lo que se sube la planta baja (y el terreno de alrededor) sobre la rasante
 //        natural, en metros. Lo que se mueve de tierra sale de terreno.js.
+//  referencia: cómo se toma esa rasante con pendiente (REFERENCIAS en terreno.js):
+//        'media' mientras el Ayuntamiento no diga otra cosa.
 export const PARCELA = {
-  giro: 3, desdeCalle: null, desdeIzquierda: null, cumbrera: 'auto', orientarTejado: true, subida: 0,
+  giro: 3, desdeCalle: null, desdeIzquierda: null, cumbrera: 'auto', orientarTejado: true, subida: 0, referencia: 'media',
   sol: { mes: 12, dia: 21, hora: 13 },
 };
 export const LUGAR = { lat: 40.58, lon: -3.99 }; // La Navata, para el sol si no hay otro

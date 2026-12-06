@@ -25,6 +25,8 @@ import { enApk, puedeDictar, dictar } from '../nativo.js';
 import { PREPARAR, apunteDe, sePuedePreparar, preparadas, ponerNota, anadirDictado, alternarPreparar, notasDe } from './preparar.js';
 import { planMantenimiento, mantenimientoDe, calendarioMantenimiento, frecuencia, MESES } from './mantenimiento.js';
 import { vigilarApk, comprobarApk } from '../actualizacion.js';
+import { contexto as contextoConsultas, preguntasDe, porDestino, carta, marcarEnviada, responder, alternarIncluir,
+  anadirPropia, quitarPropia, DESTINOS, DIAS_RECORDAR } from './consultas.js';
 import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
   topografia, olvidarBases, canon, REPO_POR_DEFECTO } from '../perfil.js';
 
@@ -1011,11 +1013,20 @@ function sabemosHTML(id, ex) {
   </div>`;
 }
 
+// Pasos y Consultas viven juntas en la pestaña Pasos.
+const porEnviar = () => preguntasDe(s, contextoConsultas(s)).filter(q => q.estado === 'pendiente' && q.incluir).length;
+const subPasos = () => {
+  const n = porEnviar();
+  return `<div class="seg seg-sub">${[['pasos', 'Pasos'], ['consultas', `Consultas${n ? ` · ${n}` : ''}`]].map(([v, t]) =>
+    `<button data-ir="${v}" class="${vista === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+};
+
 function pintarPasos() {
   const todos = PASOS.flatMap(f => f.pasos);
   const hechos = todos.filter(p => s.pasos[p.id].estado === 'hecho').length;
   const A = ahorroActual();
   $('#pasos').innerHTML = `
+    ${subPasos()}
     <div class="card">
       <div class="fila"><span>${hechos} de ${todos.length} hechos</span></div>
       <div class="barra-fondo"><div style="width:${(hechos / todos.length * 100).toFixed(1)}%"></div></div>
@@ -1059,6 +1070,138 @@ function pintarPasos() {
         </div></div>`;
     }).join('')}</div>`).join('')}`;
 }
+
+// ══════════════════ CONSULTAS ══════════════════
+// Lo que hay que preguntar fuera, con lo que suponemos mientras, y una consulta por
+// destino para mandarla de una vez (consultas.js).
+let cartaAbierta = null;   // el destino cuya consulta se está leyendo
+const ESTADO_CONSULTA = { pendiente: 'por enviar', enviada: 'esperando', respondida: 'contestada' };
+const fechaCorta = f => (f ? String(f).split('-').reverse().join('/') : '');
+
+function consultaHTML(q) {
+  return `<li class="consulta ${q.estado}" data-consulta="${q.id}">
+    <details data-exp="consulta-${q.id}"${abierto(`consulta-${q.id}`)}>
+      <summary><span class="badge est-${q.estado}">${ESTADO_CONSULTA[q.estado]}</span><span>${esc(q.titulo)}</span>${q.estado === 'pendiente' && !q.incluir ? '<small>no va</small>' : ''}</summary>
+      <p class="consulta-pregunta">${esc(q.pregunta)}</p>
+      ${q.supuesto ? `<p class="hint"><b>Mientras, suponemos:</b> ${esc(q.supuesto)}</p>` : ''}
+      ${q.porque ? `<p class="hint"><b>Por qué importa:</b> ${esc(q.porque)}</p>` : ''}
+      ${q.estado === 'pendiente'
+        ? `<label class="incluir"><input type="checkbox" data-incluir="${q.id}"${q.incluir ? ' checked' : ''}> Va en la próxima consulta</label>`
+        : `<p class="hint">Enviada el ${fechaCorta(q.enviada)}${q.respondida ? ` · contestada el ${fechaCorta(q.respondida)}` : ''}</p>`}
+      <label class="notas-lbl" for="resp-${q.id}">Lo que han contestado</label>
+      <textarea id="resp-${q.id}" data-respuesta="${q.id}" rows="2" placeholder="Pega lo que digan: luego se cambia lo que suponemos.">${esc(q.respuesta)}</textarea>
+      ${q.propia ? `<div class="btn-row"><button class="ghost mini" data-quitar-consulta="${q.id}">Quitar esta pregunta</button></div>` : ''}
+    </details></li>`;
+}
+
+function pintarConsultas() {
+  recordarAbiertos($('#consultas'));
+  const lista = preguntasDe(s, contextoConsultas(s, terrenoPuesto()));
+  const destinos = porDestino(lista);
+  const pend = lista.filter(q => q.estado === 'pendiente' && q.incluir).length;
+  const esp = lista.filter(q => q.estado === 'enviada').length;
+  $('#consultas').innerHTML = `
+    ${subPasos()}
+    <div class="card" data-verify="consultas" data-pendientes="${pend}" data-esperando="${esp}">
+      <h2>Lo que hay que preguntar</h2>
+      <p class="hint">Mientras no contesten, la app trabaja con lo que suponemos, y cada pregunta lo dice. Se manda todo
+        junto, una consulta por destino, para que contesten de una vez y no pregunta por pregunta. Lo que contesten se
+        apunta en cada pregunta, y con ello se cambian los supuestos.</p>
+    </div>
+    ${destinos.map(d => {
+      const k = carta(s, d.id, lista);
+      const estado = d.pendientes ? `${d.pendientes} por enviar` : d.esperando ? `${d.esperando} esperando` : 'todo contestado';
+      return `<div class="card consulta-destino" data-destino="${d.id}" data-pendientes="${d.pendientes}" data-esperando="${d.esperando}">
+        <div class="card-head"><h2>${esc(d.nombre)}</h2><span class="badge">${estado}</span></div>
+        <p class="hint">${esc(d.como)}</p>
+        ${k ? `<div class="btn-row"><button class="${cartaAbierta === d.id ? 'ghost' : 'primary'}" data-carta="${d.id}">${cartaAbierta === d.id ? 'Cerrar la consulta' : `${k.recordatorio ? 'Recordar lo que falta' : 'Ver la consulta'} (${k.ids.length})`}</button></div>`
+          : `<p class="hint">${d.esperando && d.enviadaEl ? `Enviada el ${fechaCorta(d.enviadaEl)}: esperando respuesta. Si a los ${DIAS_RECORDAR} días no han contestado, aquí sale el recordatorio.` : 'Nada que enviar.'}</p>`}
+        ${k && cartaAbierta === d.id ? `<div class="carta" data-verify="carta" data-para="${d.id}" data-n="${k.ids.length}">
+          <p class="carta-asunto"><b>Asunto:</b> ${esc(k.asunto)}</p>
+          <pre class="carta-texto">${esc(k.texto)}</pre>
+          <div class="btn-row">
+            ${k.mailto ? `<a class="btn primary" href="${esc(k.mailto)}" data-correo="${d.id}">Abrir en el correo</a>` : ''}
+            <button class="ghost" data-copiar="${d.id}">Copiar</button>
+            <button class="ghost" data-enviada="${d.id}">Ya la he enviado</button>
+          </div>
+          <p class="hint">${[d.correo, d.telefono].filter(Boolean).map(esc).join(' · ')}${d.enlaces?.length ? ` · ${d.enlaces.map(l =>
+            `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.texto)}</a>`).join(' · ')}` : ''}</p>
+        </div>` : ''}
+        <ul class="consultas-lista">${d.preguntas.map(consultaHTML).join('')}</ul>
+      </div>`;
+    }).join('')}
+    <div class="card" data-verify="nueva-consulta">
+      <h2>Otra pregunta</h2>
+      <p class="hint">La que te surja: entra en la próxima consulta de ese destino.</p>
+      <label class="campo">Para<select id="nc-para">${Object.entries(DESTINOS).map(([id, d]) => `<option value="${id}">${esc(d.nombre)}</option>`).join('')}</select></label>
+      <label class="campo">La pregunta<textarea id="nc-pregunta" rows="3" placeholder="¿…?"></textarea></label>
+      <label class="campo">Lo que suponemos mientras<input id="nc-supuesto" placeholder="Lo que haría la app sin respuesta"></label>
+      <div class="btn-row"><button class="primary" id="nc-anadir">Añadir</button>${puedeDictar() ? '<button class="ghost" id="nc-dictar">🎙 Dictar</button>' : ''}</div>
+    </div>`;
+}
+
+async function copiarTexto(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch { /* sin portapapeles */ }
+  try {
+    const a = document.createElement('textarea');
+    a.value = t; a.setAttribute('readonly', ''); a.style.position = 'fixed'; a.style.opacity = '0';
+    document.body.append(a); a.select();
+    const ok = document.execCommand('copy');
+    a.remove();
+    return ok;
+  } catch { return false; }
+}
+
+$('#consultas').addEventListener('click', async ev => {
+  const t = ev.target;
+  const bc = t.closest('[data-carta]');
+  if (bc) { cartaAbierta = cartaAbierta === bc.dataset.carta ? null : bc.dataset.carta; pintarConsultas(); return; }
+  const cp = t.closest('[data-copiar]');
+  if (cp) {
+    const k = carta(s, cp.dataset.copiar, preguntasDe(s, contextoConsultas(s, terrenoPuesto())));
+    if (k) toast(await copiarTexto(`${k.asunto}\n\n${k.texto}`) ? 'Copiada: pégala en el correo o en la sede electrónica' : 'No se pudo copiar: selecciónala con el dedo');
+    return;
+  }
+  const en_ = t.closest('[data-enviada]');
+  if (en_) {
+    const k = carta(s, en_.dataset.enviada, preguntasDe(s, contextoConsultas(s, terrenoPuesto())));
+    if (!k) return;
+    marcarEnviada(s, k.ids, today());
+    cartaAbierta = null;
+    guardarCambio(); pintarConsultas();
+    toast(`Apuntado: ${k.ids.length} ${k.ids.length === 1 ? 'pregunta enviada' : 'preguntas enviadas'} hoy. Cuando contesten, apunta cada respuesta en su pregunta.`, 4000);
+    return;
+  }
+  const q = t.closest('[data-quitar-consulta]');
+  if (q) { quitarPropia(s, q.dataset.quitarConsulta); guardarCambio(); pintarConsultas(); return; }
+  if (t.id === 'nc-dictar') {
+    t.disabled = true;
+    const texto = await dictar('Tu pregunta');
+    t.disabled = false;
+    const area = $('#nc-pregunta');
+    if (texto && area) area.value = [area.value.trim(), texto].filter(Boolean).join(' ');
+    else if (!texto) toast('No he oído nada: prueba otra vez');
+    return;
+  }
+  if (t.id === 'nc-anadir') {
+    const id = anadirPropia(s, { para: $('#nc-para').value, pregunta: $('#nc-pregunta').value, supuesto: $('#nc-supuesto').value }, 'p-' + uid());
+    if (!id) { toast('Escribe la pregunta'); return; }
+    guardarCambio(); pintarConsultas();
+    toast(`Añadida: va en la próxima consulta a ${DESTINOS[s.consultas[id].para].nombre}`);
+  }
+});
+$('#consultas').addEventListener('change', ev => {
+  const c = ev.target.closest('[data-incluir]');
+  if (c) { alternarIncluir(s, c.dataset.incluir, c.checked); guardarCambio(); pintarConsultas(); return; }
+  // Al salir de la respuesta se repinta: cambia el estado de la pregunta.
+  if (ev.target.closest('[data-respuesta]')) pintarConsultas();
+});
+$('#consultas').addEventListener('input', ev => {
+  const a = ev.target.closest('[data-respuesta]');
+  if (!a) return;
+  responder(s, a.dataset.respuesta, a.value, today());
+  guardarCambio();
+});
 
 $('#pasos').addEventListener('click', ev => {
   const b = ev.target.closest('[data-paso]');
@@ -1656,10 +1799,11 @@ function pintar() {
   else if (vista === 'materiales') pintarMateriales();
   else if (vista === 'energia') vistaEnergia.pintar();
   else if (vista === 'pasos') pintarPasos();
+  else if (vista === 'consultas') pintarConsultas();
 }
 
 // Calidades, Partidas y Mantenimiento viven juntas en la pestaña Obra.
-const pestana = v => (['calidades', 'presupuesto', 'materiales', 'mantenimiento'].includes(v) ? 'obra' : v);
+const pestana = v => (['calidades', 'presupuesto', 'materiales', 'mantenimiento'].includes(v) ? 'obra' : v === 'consultas' ? 'pasos' : v);
 
 function irA(v) {
   if (v === 'obra') v = obra;
@@ -1729,6 +1873,6 @@ document.addEventListener('visibilitychange', () => {
 if (!versionesDe(s).length && !sinTocar() && versionar(s, { auto: true, origen: origenVersion })) guardarCambio();
 
 // Se abre en la vista del enlace (casa.html#obra, desde la barra de Terreno); si no, en Resumen.
-const VISTAS = ['resumen', 'plano', 'obra', 'calidades', 'presupuesto', 'materiales', 'mantenimiento', 'energia', 'pasos'];
+const VISTAS = ['resumen', 'plano', 'obra', 'calidades', 'presupuesto', 'materiales', 'mantenimiento', 'energia', 'pasos', 'consultas'];
 const deEnlace = decodeURIComponent(location.hash.slice(1));
 if (VISTAS.includes(deEnlace)) irA(deEnlace); else pintar();

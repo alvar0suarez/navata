@@ -497,6 +497,55 @@ await p.screenshot({ path: `${OUT}/casa-pasos-sabemos.png` });
 const guardadoEx = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
 ok('lo que sabemos sigue guardado al volver a guardar', guardadoEx.expediente?.hipoteca?.conclusiones?.length === 1);
 
+// ── consultas: lo que hay que preguntar fuera, todo junto ──
+await p.click('[data-view="pasos"]');
+const nCons = +(await p.textContent('#pasos .seg-sub [data-ir="consultas"]')).replace(/\D+/g, '');
+ok('Pasos dice cuántas preguntas hay por enviar', nCons >= 14, String(nCons));
+await p.click('#pasos .seg-sub [data-ir="consultas"]');
+await p.waitForSelector('[data-verify="consultas"]');
+ok('Consultas, dentro de Pasos, y el enlace lo dice', p.url().endsWith('casa.html#consultas') && await p.$eval('[data-view="pasos"]', b => b.classList.contains('active')));
+ok('una tarjeta por destino: Ayuntamiento, Canal y la eléctrica', (await p.$$('[data-destino]')).length === 3);
+const aytoPend = +(await p.getAttribute('[data-destino="ayuntamiento"]', 'data-pendientes'));
+await p.click('[data-carta="ayuntamiento"]');
+const nCarta = () => p.getAttribute('[data-verify="carta"]', 'data-n').then(Number);
+ok('una sola consulta al Ayuntamiento con todas sus preguntas', (await nCarta()) === aytoPend && aytoPend >= 10, String(aytoPend));
+const href = await p.getAttribute('[data-correo="ayuntamiento"]', 'href');
+ok('se abre en el correo, a Urbanismo, con todo el texto', href.startsWith('mailto:urbanismo@galapagar.es?subject=') && decodeURIComponent(href).includes('Supongo: '));
+ok('sin la forma de la parcela, habla de «mi parcela»', (await p.textContent('.carta-texto')).includes('mi parcela'));
+await p.$eval('[data-verify="carta"]', el => el.scrollIntoView({ block: 'start' }));
+await p.screenshot({ path: `${OUT}/casa-consultas-carta.png` });
+await p.click('[data-consulta="subidaMas"] summary');
+await p.uncheck('[data-incluir="subidaMas"]');
+await p.waitForFunction(n => +document.querySelector('[data-verify="carta"]')?.dataset.n === n, aytoPend - 1);
+ok('quitar una pregunta la saca de la consulta', (await nCarta()) === aytoPend - 1);
+await p.click('[data-enviada="ayuntamiento"]');
+await p.waitForTimeout(100);
+ok('«Ya la he enviado»: queda esperando respuesta', (await p.textContent('#toast')).includes('enviadas hoy')
+  && +(await p.getAttribute('[data-destino="ayuntamiento"]', 'data-esperando')) === aytoPend - 1
+  && +(await p.getAttribute('[data-destino="ayuntamiento"]', 'data-pendientes')) === 1);
+ok('y la consulta ya no se ofrece hasta que haga falta recordarla', !(await p.$('[data-carta="ayuntamiento"]'))
+  && (await p.textContent('[data-destino="ayuntamiento"]')).includes('esperando respuesta'));
+await p.click('[data-consulta="rasante"] summary');
+await p.fill('[data-respuesta="rasante"]', 'Desde la media del terreno natural en contacto con la edificación.');
+await p.dispatchEvent('[data-respuesta="rasante"]', 'change');
+ok('lo que contestan la deja contestada', await p.$eval('[data-consulta="rasante"]', el => el.classList.contains('respondida')));
+await p.selectOption('#nc-para', 'ayuntamiento');
+await p.fill('#nc-pregunta', '¿Se puede poner una pérgola en el jardín?');
+await p.fill('#nc-supuesto', 'Sí, si es desmontable.');
+await p.click('#nc-anadir');
+ok('tu pregunta entra en la próxima consulta', !!(await p.$('[data-consulta^="p-"]'))
+  && +(await p.getAttribute('[data-destino="ayuntamiento"]', 'data-pendientes')) === 2 && !!(await p.$('[data-carta="ayuntamiento"]')));
+const anchoCons = await p.$eval('#consultas', el => el.scrollWidth - el.clientWidth);
+ok('Consultas cabe a lo ancho', anchoCons <= 1, String(anchoCons));
+await p.$eval('[data-verify="consultas"]', el => el.scrollIntoView({ block: 'start' }));
+await p.screenshot({ path: `${OUT}/casa-consultas.png` });
+await p.waitForTimeout(600);
+await p.reload({ waitUntil: 'networkidle' });
+const gCons = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')).consultas);
+ok('al recargar sigue en Consultas, con lo enviado, lo contestado y lo tuyo', await p.isVisible('[data-verify="consultas"]')
+  && gCons.rasante?.respuesta?.includes('media') && gCons.rasante.enviada && gCons.subidaMas?.fuera === true
+  && Object.values(gCons).some(c => c.propia && c.pregunta.includes('pérgola')));
+
 // ── una sola app: la misma barra abajo en la casa y en Terreno ──
 await p.goto(base + 'casa.html', { waitUntil: 'networkidle' });
 ok('la barra de la casa lleva Terreno', (await p.$$('#tabbar .tab')).length === 6 && await p.$('#tabbar a.tab[href="index.html"]') !== null);

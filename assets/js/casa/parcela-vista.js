@@ -8,7 +8,7 @@ import { esc } from '../util.js';
 import { enParcela, fmtN } from './calculo.js';
 import { parcelaDe, normativaDe, solA, sombra, conclusionesParcela, rumboLargo, MES, LUGAR } from './parcela.js';
 import { sol as produccionSolar } from './energia.js';
-import { curvasEnLocal, TIERRAS } from './terreno.js';
+import { curvasEnLocal, TIERRAS, REFERENCIAS } from './terreno.js';
 
 const MARGEN = 4;  // m de aire alrededor de la parcela
 const n1 = v => fmtN(v, Math.abs(v % 1) > 0.05 ? 1 : 0);
@@ -177,16 +177,49 @@ export function crearVistaParcela({ svg, panel, estado, cambiar, terreno = () =>
     if (!x) return '';
     const m3 = v => `${fmtN(v)} m³`;
     const z = v => `${v >= 0 ? '+' : '−'}${fmtN(Math.abs(v), 2)} m`;
+    const cm = v => `${fmtN(Math.round(v * 100))} cm`;
     const malos = x.lados.filter(l => !l.cabeTalud);
     const lado = { calle: 'la calle', fondo: 'el fondo', izquierda: 'el lindero izquierdo', derecha: 'el lindero derecho' };
-    return `<div class="terreno-parcela" data-verify="terreno" data-excavar="${x.excavar}" data-camiones="${x.camiones}" data-subida="${x.subida}">
+    const n = normativaDe(s);
+    const R = x.referencias;
+    const valores = Object.keys(REFERENCIAS).map(id => R[id]);
+    const seguro = x.subida <= TIERRAS.subidaSegura + 1e-9;
+    const ep = enParcela(s);
+    const sitio = T.mejorSitio(s);
+    let moverla = '';
+    if (sitio && ep && sitio.gana >= 0.02) {
+      const dc = sitio.desdeCalle - ep.c.v0, di = sitio.desdeIzquierda - ep.c.u0;
+      const partes = [];
+      if (Math.abs(dc) >= 0.05) partes.push(`${fmtN(Math.abs(dc), 2)} m ${dc < 0 ? 'más cerca de la calle' : 'más hacia el fondo'}`);
+      if (Math.abs(di) >= 0.05) partes.push(`${fmtN(Math.abs(di), 2)} m ${di < 0 ? 'a la izquierda' : 'a la derecha'}`);
+      moverla = `<div class="sitio" data-verify="mejor-sitio" data-gana="${sitio.gana}">
+        <p>Colocándola ${partes.join(' y ')}, la rasante sube ${cm(sitio.gana)}: lo que se sube la casa sale de más arriba y hay menos que excavar.</p>
+        <button class="ghost mini" data-par-sitio data-calle="${sitio.desdeCalle}" data-izq="${sitio.desdeIzquierda}">Ponerla ahí</button></div>`;
+    } else if (sitio) {
+      moverla = '<p class="hint" data-verify="mejor-sitio" data-gana="0">Tomada así la rasante, la casa ya está donde queda más alta.</p>';
+    }
+    return `<div class="terreno-parcela" data-verify="terreno" data-excavar="${x.excavar}" data-camiones="${x.camiones}" data-subida="${x.subida}" data-referencia="${x.referencia}" data-rasante="${x.rasante}">
       <div class="parcela-cab"><b>El terreno</b><span>${T.n} cotas${T.fecha ? ` · ${esc(T.fecha.split('-').reverse().join('/'))}` : ''}</span></div>
-      <p class="hint">Bajo la casa, de ${z(x.bajoCasa.min)} a ${z(x.bajoCasa.max)}: ${fmtN(x.bajoCasa.desnivel, 2)} m de desnivel. La rasante, la media, queda en ${z(x.rasante)} (cotas de tu libreta, con el fondo a 0).</p>
+      <p class="hint">Bajo la casa, de ${z(x.bajoCasa.min)} a ${z(x.bajoCasa.max)}: ${fmtN(x.bajoCasa.desnivel, 2)} m de desnivel (cotas de tu libreta, con el fondo a 0).</p>
+      <div class="rasantes" data-verify="rasantes">
+        <b>La rasante, según cómo se mida</b>
+        ${Object.entries(REFERENCIAS).map(([id, r]) => `<label class="rasante-op${id === x.referencia ? ' on' : ''}">
+          <input type="radio" name="referencia" data-referencia value="${id}"${id === x.referencia ? ' checked' : ''}>
+          <span>${esc(r.nombre)}${r.supuesto ? ' <small>supuesto</small>' : ''}</span><b>${z(R[id])}</b></label>`).join('')}
+        <p class="hint">La norma dice «${fmtN(n.altura, 2)} m sobre rasante» y no cómo se toma con pendiente: de una forma a otra van ${fmtN(Math.max(...valores) - Math.min(...valores), 2)} m. Va en la consulta al Ayuntamiento (Pasos › Consultas); mientras, la media.</p>
+      </div>
       <div class="subida"><span>Subir la casa y lo de alrededor sobre la rasante</span>
         <div class="paso-num"><button class="ghost mini" data-subida="-0.1" aria-label="Bajar 10 cm">−</button>
-          <b>${fmtN(x.subida, 2)} m</b><button class="ghost mini" data-subida="0.1" aria-label="Subir 10 cm">+</button></div></div>
-      <p class="hint">El arquitecto municipal te dijo que se podía subir hasta ${fmtN(TIERRAS.subidaMax, 0)} m. La planta baja queda ${fmtN(x.plantaBaja - x.rasante, 2)} m por encima de la rasante.
-        Ojo: la altura máxima se mide desde la rasante; pregunta si cuenta la de ahora o la de después del relleno.</p>
+          <b>${fmtN(x.subida, 2)} m</b><button class="ghost mini" data-subida="0.1" aria-label="Subir 10 cm"${x.subida >= TIERRAS.subidaMax - 1e-9 ? ' disabled' : ''}>+</button></div></div>
+      <p class="hint" data-verify="subida-nota" data-segura="${seguro ? 1 : 0}">${seguro
+        ? `Hasta ${fmtN(TIERRAS.subidaSegura, 0)} m te lo dijo el arquitecto municipal; se puede probar hasta ${fmtN(TIERRAS.subidaMax, 1)} m.`
+        : `<b class="por-confirmar">Por confirmar.</b> El arquitecto municipal te dijo ${fmtN(TIERRAS.subidaSegura, 0)} m; ${fmtN(x.subida, 2)} m va en la consulta al Ayuntamiento.`}
+        La planta baja queda a ${z(x.plantaBaja)}, ${fmtN(x.plantaBaja - x.rasante, 2)} m sobre la rasante.${x.subeMax > x.subida + 0.05
+        ? ` En lo más bajo junto a la casa, el terreno sube ${fmtN(x.subeMax, 2)} m sobre el natural${x.subeMax > TIERRAS.subidaSegura + 0.005
+          ? ': si el Ayuntamiento contara el metro punto por punto, y no desde la rasante, ahí se pasaría' : ''}.` : ''}</p>
+      <p class="hint" data-verify="cornisa" data-desde-rasante="${x.cornisa.desdeRasante}">Medida desde el terreno ya subido, la cornisa queda a ${fmtN(x.cornisa.desdeSuelo, 2)} m (la norma, ${fmtN(n.altura, 2)}).${x.subida > 0
+        ? ` Desde la rasante sin subir, a ${fmtN(x.cornisa.desdeRasante, 2)} m${x.cornisa.desdeRasante > n.altura + 1e-9 ? ': así no cabrían las dos plantas' : ''}. Desde dónde se mide también va en la consulta.` : ''}</p>
+      ${moverla}
       <ul class="tierras">
         <li><span>Vaciado del sótano</span><b>${m3(x.excavar + x.desmonte)}</b><small>${fmtN(x.profundidad.media, 1)} m de media, ${fmtN(x.profundidad.max, 1)} m como mucho</small></li>
         <li><span>Relleno de los muros (trasdós)</span><b>${m3(x.trasdos)}</b></li>
@@ -202,7 +235,15 @@ export function crearVistaParcela({ svg, panel, estado, cambiar, terreno = () =>
   // ── lo que se decide ──
   panel.addEventListener('click', ev => {
     const t = ev.target;
-    const sb = t.closest('[data-subida]');
+    const st = t.closest('[data-par-sitio]');
+    if (st) {
+      cambiar(s => { s.parcela = { ...(s.parcela || {}), desdeCalle: +st.dataset.calle, desdeIzquierda: +st.dataset.izq }; });
+      return;
+    }
+    // Solo los botones: la tarjeta del terreno lleva data-subida para la verificación, y
+    // con un closest('[data-subida]') cualquier toque en ella la repintaba (y un radio
+    // perdía su cambio, que llega después del clic, sobre el nodo ya quitado).
+    const sb = t.closest('button[data-subida]');
     if (sb) {
       cambiar(s => {
         const P = parcelaDe(s);
@@ -225,7 +266,9 @@ export function crearVistaParcela({ svg, panel, estado, cambiar, terreno = () =>
   });
   panel.addEventListener('change', ev => {
     const t = ev.target;
-    if (t.dataset.par) {
+    if (t.matches('input[data-referencia]')) {
+      cambiar(s => { s.parcela = { ...(s.parcela || {}), referencia: t.value }; });
+    } else if (t.dataset.par) {
       const v = parseFloat(String(t.value).replace(',', '.'));
       if (!Number.isFinite(v) || v < 0) return;
       cambiar(s => { s.parcela = { ...(s.parcela || {}), [t.dataset.par]: Math.round(v * 10) / 10 }; });
