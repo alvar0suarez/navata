@@ -25,6 +25,16 @@ ok('cabecera con el total', (await p.textContent('#sub')).includes('1.100.991 �
 ok('el resumen trae la energía', (await p.textContent('#resumen')).includes('Lo cubre tu tejado'));
 await p.screenshot({ path: `${OUT}/casa-resumen.png`, fullPage: false });
 
+// ── la ordenanza, explicada ──
+ok('la normativa dice cuántas plazas hacen falta', (await p.textContent('[data-norma="plazas"]')).includes('caben 2'));
+ok('avisa de que el sótano que no es garaje podría contar', await p.$eval('[data-norma="sotano"]', li => li.classList.contains('aviso')));
+await p.click('[data-exp="ordenanza"] > summary');
+ok('la ordenanza, punto por punto', (await p.textContent('dl.ordenanza')).includes('4 m a la calle'));
+ok('la ocupación ya es la del Ayuntamiento', (await p.textContent('#resumen')).includes('50 % de ocupación'));
+ok('cada escenario dice qué es', (await p.textContent('.idea-esc')).includes('lujo silencioso'));
+await p.$eval('[data-norma="plazas"]', el => el.scrollIntoView({ block: 'center' }));
+await p.screenshot({ path: `${OUT}/casa-normativa.png` });
+
 // ── obra › calidades: la chimenea suma ──
 await p.click('[data-view="obra"]');
 ok('Obra abre en Calidades', await p.isVisible('#calidades .seg-sub') && await p.isVisible('[data-cal="chimenea"]'));
@@ -35,6 +45,29 @@ ok('marcar la chimenea sube el total', total1 > total0, `${total0} → ${total1}
 ok('avisa de cuánto cambia', (await p.textContent('#toast')).includes('Chimenea'));
 await p.screenshot({ path: `${OUT}/casa-calidades.png` });
 await p.click('[data-cal="chimenea"] [data-v="no"]');
+
+// ── qué compras en cada escenario ──
+await p.click('#calidades .seg-esc [data-esc="1"]');
+const fancoils = await p.$eval('[data-cal="fancoils"]', el => el.closest('.cal').querySelector('.cal-coste').textContent);
+ok('en Contenida los fancoils cuestan algo: ninguna calidad marcada vale 0 €', euros(fancoils) > 0, fancoils);
+await p.$eval('[data-exp="cal-fancoils"] > summary', el => el.scrollIntoView({ block: 'center' }));
+await p.click('[data-exp="cal-fancoils"] > summary');
+const niveles = await p.$$eval('[data-exp="cal-fancoils"] .nivel', n => n.map(x => x.querySelector('b').textContent));
+ok('fancoils: qué lleva cada escenario, de menos a más', niveles.join('/') === 'Contenida/Recomendada/Alta', niveles.join('/'));
+ok('el escenario elegido se marca', await p.$eval('[data-exp="cal-fancoils"] [data-nivel="cont"]', el => el.classList.contains('on')));
+ok('dice qué ganas y qué pierdes', (await p.textContent('[data-exp="cal-fancoils"] .gana-pierde')).includes('Pierdes'));
+await p.screenshot({ path: `${OUT}/casa-calidades-niveles.png` });
+// Abrir y elegir en el mismo instante: el «toggle» llega después del repintado.
+const sigueAbierto = await p.evaluate(() => {
+  document.querySelector('[data-exp="cal-vmc"]').open = true;
+  document.querySelector('[data-cal="chimenea"] [data-v="opcional"]').click();
+  return document.querySelector('[data-exp="cal-vmc"]').open && document.querySelector('[data-exp="cal-fancoils"]').open;
+});
+ok('elegir otra calidad no cierra lo que tenías abierto', sigueAbierto);
+await p.click('[data-cal="chimenea"] [data-v="no"]');
+const anchoCal = await p.$eval('#calidades', el => el.scrollWidth - el.clientWidth);
+ok('con todo desplegado, nada se sale a lo ancho', anchoCal <= 1, String(anchoCal));
+await p.click('#calidades .seg-esc [data-esc="0"]');
 
 // ── plano: elegir y mover una estancia ──
 await p.click('[data-view="plano"]');
@@ -64,6 +97,10 @@ ok('Obra vuelve a donde estabas', await p.isVisible('[data-cal="chimenea"]'));
 await p.click('#calidades [data-ir="presupuesto"]');
 ok('la pestaña Obra sigue marcada en Partidas', await p.$eval('[data-view="obra"]', b => b.classList.contains('active')));
 const antes = euros(await p.textContent('#rs-total'));
+await p.click('[data-pl="ventanas"] .pl-top');
+ok('una partida abierta dice qué compras en cada escenario', (await p.$$('[data-pl="ventanas"] .nivel')).length === 3);
+ok('y lo que dice la norma', (await p.textContent('[data-pl="ventanas"] .nota-norma')).includes('aluminio'));
+await p.screenshot({ path: `${OUT}/casa-partida-niveles.png` });
 await p.click('[data-pl="cocina"] .pl-top');
 await p.fill('[data-precio="cocina"][data-k="0"]', '45000');
 await p.dispatchEvent('[data-precio="cocina"][data-k="0"]', 'change');

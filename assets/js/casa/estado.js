@@ -2,11 +2,11 @@
 // igual que las cotas de la topografía. Solo se guarda lo que cambias; el resto
 // sale de modelo.js, así que actualizar la app no pisa tus decisiones.
 
-import { SUPUESTOS, NORMATIVA, CALIDADES, PLANO, PASOS, ENERGIA } from './modelo.js';
+import { SUPUESTOS, NORMATIVA, NORMATIVA_ANTERIOR, CALIDADES, PLANO, PASOS, ENERGIA } from './modelo.js';
 import { canon } from '../perfil.js';
 
 export const LS_KEY = 'navata.casa.v1';
-const VERSION_DATOS = 2;
+const VERSION_DATOS = 3;
 
 const copia = o => JSON.parse(JSON.stringify(o));
 const esObjeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -57,6 +57,10 @@ export function mezclar(guardado) {
   if (Number.isInteger(guardado.escenario) && guardado.escenario >= 0 && guardado.escenario <= 2) s.escenario = guardado.escenario;
   s.supuestos = { ...base.supuestos, ...(guardado.supuestos || {}) };
   s.normativa = { ...base.normativa, ...(guardado.normativa || {}) };
+  // Antes de la información urbanística: lo que no tocaste pasa a lo que dice el Ayuntamiento.
+  if ((guardado.version || 1) < 3)
+    for (const [k, v] of Object.entries(NORMATIVA_ANTERIOR))
+      if (guardado.normativa?.[k] === v) s.normativa[k] = base.normativa[k];
   s.precios = { ...(guardado.precios || {}) };
   s.cantidades = { ...(guardado.cantidades || {}) };
   s.calidades = { ...base.calidades, ...(guardado.calidades || {}) };
