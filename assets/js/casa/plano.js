@@ -15,6 +15,7 @@ import { areaEstancia, solape } from './calculo.js';
 import { esc } from '../util.js';
 import { tabiquesDe } from './interior.js';
 import { anchosDePaso, tabiquesEnPlano, contornoDe, huecosEnPlano, esquinasMueble, imanes, ajustar, alinear, medida, PASO, TEXTO_PASO } from './visor.js';
+import { diferenciasPlanta } from './versiones.js';
 
 const PASO_AJUSTE = 0.1; // ajuste (m)
 const MIN = 0.6;         // lado mínimo de una estancia (m)
@@ -179,12 +180,27 @@ export function crearPlano(svg, o) {
       h += '</g>';
     }
 
+    // Comparando con otra versión: la otra debajo, que aparece al mover «Antes ↔ Ahora».
+    const cmp = o.comparar?.() || null;
+    const otras = cmp ? cmp.plano?.plantas?.find(p => p.id === pid)?.estancias || [] : [];
+    const dif = cmp ? diferenciasPlanta(otras, es) : null;
+    const mezcla = cmp ? Math.min(1, Math.max(0, cmp.mezcla ?? 0.5)) : 0;
+    if (cmp) {
+      h += `<g class="deco version-otra" data-capa="version" style="opacity:${r2(mezcla)}">`;
+      for (const e of otras) {
+        const r = rect(e);
+        h += `<g class="t-${e.tipo}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/></g>`;
+      }
+      h += '</g>';
+    }
+
     // estancias
     const sel = o.seleccion();
+    const atenua = cmp ? ` style="opacity:${r2(1 - mezcla * 0.85)}"` : '';
     for (const e of es) {
       const r = rect(e);
       const choca = es.some(f => f !== e && solape(e, f) > 0.01);
-      h += `<g class="sala t-${e.tipo}${e.id === sel ? ' sel' : ''}${choca ? ' choca' : ''}" data-id="${e.id}">
+      h += `<g class="sala t-${e.tipo}${e.id === sel && !cmp ? ' sel' : ''}${choca ? ' choca' : ''}" data-id="${e.id}"${atenua}>
         <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"${e.tipo === 'hueco' ? ' fill="url(#rayado)"' : ''}/></g>`;
     }
 
@@ -276,8 +292,23 @@ export function crearPlano(svg, o) {
       h += '</g>';
     }
 
+    // lo que cambia, siempre a la vista al comparar: nuevas en verde, quitadas en rojo,
+    // cambiadas en ámbar (con dónde estaban, a trazos)
+    if (cmp && dif) {
+      const caja = (e, cls, extra = '') => { const r = rect(e); return `<rect class="${cls}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"${extra}/>`; };
+      h += '<g class="deco diferencias" data-capa="diferencias">';
+      if (mezcla > 0.5) for (const e of otras) h += `<g class="sala-texto t-${e.tipo}" style="opacity:${r2((mezcla - 0.5) * 2)}">${etiqueta(e, rect(e))}</g>`;
+      for (const e of dif.nuevas) h += caja(e, 'dif-nueva', ` data-dif="nueva" data-dif-id="${esc(e.id)}"`);
+      for (const e of dif.quitadas) h += caja(e, 'dif-quitada', ` data-dif="quitada" data-dif-id="${esc(e.id)}"`);
+      for (const c of dif.cambiadas) {
+        if (c.movida > 0.005 || c.tam) h += caja(c.antes, 'dif-antes');
+        h += caja(c.ahora, 'dif-cambiada', ` data-dif="cambiada" data-dif-id="${esc(c.ahora.id)}"`);
+      }
+      h += '</g>';
+    }
+
     // asa de la estancia elegida: la esquina opuesta al origen
-    const se = es.find(e => e.id === sel);
+    const se = cmp ? null : es.find(e => e.id === sel);
     if (se && !medir) {
       const r = rect(se);
       const ax = V ? r.x + r.w : r.x + r.w, ay = V ? r.y + r.h : r.y;
@@ -323,6 +354,7 @@ export function crearPlano(svg, o) {
     }
 
     svg.innerHTML = h;
+    svg.classList.toggle('comparando', !!cmp);
     svg.dataset.zoom = r2(zoom.z);
     svg.dataset.medidas = String(medidas.length);
   }
@@ -386,7 +418,8 @@ export function crearPlano(svg, o) {
       pintar();
       return;
     }
-    const t = ev.target.closest?.('[data-id],[data-asa]');
+    // Comparando, el plano solo se mira: un dedo desplaza (con zoom) y no se edita.
+    const t = o.comparar?.() ? null : ev.target.closest?.('[data-id],[data-asa]');
     const id = t ? t.dataset.asa || t.dataset.id : null;
     // Con zoom, casi todo lo que se ve son estancias: un dedo desplaza salvo sobre la
     // elegida (o su asa), que se mueve. Tocar otra sin desplazarse la elige.

@@ -15,6 +15,7 @@ import { rumboLargo } from './parcela.js';
 import { volumenDe, huecosDe } from './volumen.js';
 import { mueblesDe, tabiquesDe } from './interior.js';
 import { CAPAS, capasDe, anchosDePaso, tabiquesEnPlano, TEXTO_PASO, PASO } from './visor.js';
+import { versionesDe, ultimaVersion, versionar, volverA, diferencias, lineasCambio, resumenCambios, mismoPlano } from './versiones.js';
 import { patronesDe, deseosDe } from './patrones.js';
 import { ahorroDe, alternarTarea, expedienteDe, PUEDES } from './ahorro.js';
 import { enApk } from '../nativo.js';
@@ -65,6 +66,7 @@ const guardarLuego = debounce(() => {
 function recalcular() {
   r = presupuesto(s);
   en = null;
+  if (!mismoPlano(ultimaVersion(s)?.plano, s.plano)) versionarLuego();
   $('#save-state').classList.add('busy');
   guardarLuego();
   cabecera();
@@ -73,12 +75,16 @@ function recalcular() {
 
 // ══════════════════ TUS DATOS EN GITHUB ══════════════════
 // Se suben solos poco después de cada cambio, y se traen al abrir y al volver.
-const sinEscenario = o => { const { escenario, ...resto } = o; return resto; };
+// El escenario y el historial de versiones no cuentan para saber si el proyecto está
+// sin tocar: en un móvil nuevo, la versión de partida que guarda la app al abrir no
+// puede hacer que se funda lo de partida con lo de GitHub (ganaría lo de partida).
+const sinEscenario = o => { const { escenario, versiones, ...resto } = o; return resto; };
+const sinTocar = () => canon(sinEscenario(s)) === canon(sinEscenario(estadoInicial()));
 const casaLocal = {
   origen: enApk() ? 'el móvil' : 'la web',
   // Un proyecto sin tocar no tiene nada que defender: en un móvil nuevo se trae
   // lo de GitHub entero, en vez de fundirlo con los valores de partida.
-  leer: () => canon(sinEscenario(s)) === canon(sinEscenario(estadoInicial())) ? undefined : s,
+  leer: () => (sinTocar() ? undefined : s),
   escribir: valor => {
     s = mezclar(valor);
     seleccion = null;
@@ -780,6 +786,38 @@ function parcelaPlano() {
   return valor;
 }
 
+// ── versiones del plano, como en GitHub ──
+// Se guarda una versión sola un rato después de cambiar el plano (y al salir de la
+// app), antes de cambiar de distribución o de volver atrás; y cuando tú quieras, con
+// tu mensaje. Comparar pone la otra debajo, con lo que cambia en colores.
+let comparando = null; // {tipo: 'version' | 'dist', id, mezcla: 0 (ahora) … 1 (antes)}
+const origenVersion = enApk() ? 'el móvil' : 'la web';
+function planoComparado() {
+  if (!comparando) return null;
+  const x = comparando.tipo === 'version' ? versionesDe(s).find(v => v.id === comparando.id)
+    : distribucionesDe(s).find(d => d.id === comparando.id);
+  return x?.plano || null;
+}
+function nombreComparado() {
+  if (!comparando) return '';
+  if (comparando.tipo === 'dist') return distribucionesDe(s).find(d => d.id === comparando.id)?.nombre || 'otra distribución';
+  const v = versionesDe(s).find(x => x.id === comparando.id);
+  return v ? `la versión del ${fechaHora(v.fecha)}` : 'otra versión';
+}
+const fechaHora = f => {
+  const d = new Date(f);
+  return Number.isNaN(+d) ? '' : `${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+let versionPendiente = null;
+function guardarVersionSola() {
+  clearTimeout(versionPendiente); versionPendiente = null;
+  if (versionar(s, { auto: true, origen: origenVersion })) { guardarCambio(); if (vista === 'plano' && !estanciaElegida()) pintarPanel(); }
+}
+function versionarLuego() {
+  clearTimeout(versionPendiente);
+  versionPendiente = setTimeout(guardarVersionSola, 90000);
+}
+
 const plano = crearPlano($('#plano-svg'), {
   estado: () => s,
   planta: () => planta,
@@ -789,6 +827,7 @@ const plano = crearPlano($('#plano-svg'), {
   activo: () => vista === 'plano' && planta !== 'parcela' && planta !== '3d',
   alZoom: z => { if (planta !== 'parcela' && planta !== '3d') $('#ampliar').classList.toggle('on', z > 1); },
   alMedir: () => pintarMedirBarra(),
+  comparar: () => (comparando ? { plano: planoComparado(), mezcla: comparando.mezcla } : null),
   // Con la parcela, el norte de verdad: hacia dónde apunta el eje y del plano.
   norte: () => enParcela(s)?.c.phi ?? null,
   fachadas: () => enParcela(s)?.c.fachadas.map(f => f.rumbo) ?? null,
@@ -835,6 +874,8 @@ function pintarPlano() {
   $('#ampliar').classList.toggle('on', esParcela ? $('.plano-lienzo').classList.contains('ampliado')
     : es3d ? $('.plano-wrap').classList.contains('v3-grande') : plano.zoom() > 1);
   pintarMedirBarra();
+  if (esParcela || es3d) comparando = null;
+  pintarCompararBarra();
   $('#plano-svg').hidden = es3d;
   $('#plano-3d').hidden = !es3d;
   $('#plano-svg').classList.toggle('es-parcela', esParcela);
@@ -911,6 +952,7 @@ function pintarPanel() {
   const avisos = ch.avisos.filter(a => a.planta === planta);
   const lims = planta === 'sotano' ? [] : ch.limites;
   $('#plano-panel').innerHTML = `
+    ${diferenciasHTML()}
     <div class="pp-top"><b>${esc(p.nombre)}</b><span>${fmtN(util, 1)} m² útiles</span></div>
     ${lims.length ? `<div class="mini-barras">${lims.map(barra).join('')}</div>` : ''}
     ${avisos.length ? `<ul class="avisos">${avisos.map(a => `<li>${esc(a.texto)}</li>`).join('')}</ul>` : ''}
@@ -924,8 +966,78 @@ function pintarPanel() {
       <div class="btn-row" style="margin-top:10px"><button class="primary" id="est-add">+ Añadir estancia</button>
         <button class="ghost" id="plano-partida">Volver al plano de partida</button></div>
     </details>
-    ${distribucionesHTML()}`;
+    ${distribucionesHTML()}
+    ${versionesHTML()}`;
 }
+
+let versionesTodas = false;
+/** El historial del plano: cada versión, quién y qué cambió, para comparar o volver. */
+function versionesHTML() {
+  const vs = versionesDe(s);
+  const ver = versionesTodas ? vs : vs.slice(0, 12);
+  const quien = v => (v.autor ? esc(v.autor) : `tú${v.origen ? `, desde ${esc(v.origen)}` : ''}`);
+  return `<details class="exp" data-exp="versiones"${abierto('versiones')} data-verify="versiones">
+    <summary>Versiones (${vs.length}) · como en GitHub</summary>
+    <div class="ed-fila version-nueva"><input type="text" data-version-mensaje placeholder="Qué has cambiado (opcional)" aria-label="Qué has cambiado">
+      <button class="primary" data-version-guardar>Guardar versión</button></div>
+    <p class="hint">Se guarda una sola, un rato después de cambiar el plano y al salir. «Comparar» pone esa versión debajo del plano, con lo que cambia en colores; «Volver» la recupera sin perder la de ahora.</p>
+    <ol class="versiones">${ver.map((v, i) => {
+      const prev = vs[i + 1];
+      const cambio = prev ? diferencias(prev.plano, v.plano) : null;
+      const util = cambio ? cambio.util[1] - cambio.util[0] : 0;
+      const actual = i === 0 && mismoPlano(v.plano, s.plano);
+      return `<li class="version${actual ? ' actual' : ''}${v.auto ? ' auto' : ''}" data-version="${esc(v.id)}">
+        <div class="version-cab"><b>${esc(v.mensaje)}</b></div>
+        <div class="hint">${fechaHora(v.fecha)} · ${quien(v)}${v.plano.nombre ? ` · «${esc(v.plano.nombre)}»` : ''}${cambio && Math.abs(util) >= 0.05 ? ` · ${util > 0 ? '+' : '−'}${fmtN(Math.abs(util), 1)} m² útiles` : ''}</div>
+        ${actual ? '<span class="badge">la de ahora</span>' : `<div class="btn-row"><button class="ghost" data-version-comparar="${esc(v.id)}">Comparar</button>
+          <button class="ghost" data-version-volver="${esc(v.id)}">Volver a esta</button></div>`}
+      </li>`;
+    }).join('')}</ol>
+    ${vs.length > ver.length ? `<button class="ghost" data-versiones-todas>Ver las ${vs.length}</button>` : ''}
+  </details>`;
+}
+
+/** Comparar: la otra debajo del plano y, en el panel, lo que cambia de ella a lo de ahora. */
+function comparar(tipo, id) {
+  comparando = { tipo, id, mezcla: 0.5 };
+  seleccion = null;
+  if (plano.midiendo()) { plano.medir(false); $('#medir').classList.remove('on'); }
+  pintarPlano();
+  $('#plano-panel').scrollTop = 0;
+  $('.plano-lienzo').scrollIntoView?.({ block: 'nearest' });
+}
+function diferenciasHTML() {
+  const otro = planoComparado();
+  if (!otro) return '';
+  const d = diferencias(otro, s.plano);
+  const l = lineasCambio(d);
+  const util = d.util[1] - d.util[0];
+  return `<div class="comparacion" data-verify="comparacion">
+    <h4>De ${esc(nombreComparado())} a lo de ahora</h4>
+    <p class="hint">${d.iguales ? 'Las estancias son las mismas.' : `${l.length} cambio${l.length > 1 ? 's' : ''}${Math.abs(util) >= 0.05 ? ` · ${util > 0 ? '+' : '−'}${fmtN(Math.abs(util), 1)} m² útiles` : ''}`}</p>
+    <ul class="cambios">${l.map(x => `<li class="c-${x.tipo}" data-cambio="${esc(x.planta)}:${esc(x.id)}">${esc(x.texto)}</li>`).join('')}</ul>
+  </div>`;
+}
+function pintarCompararBarra() {
+  const b = $('#comparar-barra');
+  b.hidden = !comparando || !planoComparado();
+  if (b.hidden) return;
+  const v = comparando.tipo === 'version' ? versionesDe(s).find(x => x.id === comparando.id) : null;
+  const corto = v ? `Con la del ${fechaHora(v.fecha).replace(/-\d{4}/, '')}` : `Con «${esc(nombreComparado())}»`;
+  b.innerHTML = `<span>${corto}</span>
+    <label class="mezcla">Ahora<input type="range" min="0" max="100" value="${Math.round(comparando.mezcla * 100)}" data-mezcla aria-label="Ahora o antes">Antes</label>
+    <button class="ghost" data-comparar-fin aria-label="Dejar de comparar">✕</button>`;
+}
+$('#comparar-barra').addEventListener('input', ev => {
+  if (!ev.target.matches('[data-mezcla]') || !comparando) return;
+  comparando.mezcla = Number(ev.target.value) / 100;
+  plano.pintar();
+});
+$('#comparar-barra').addEventListener('click', ev => {
+  if (!ev.target.closest('[data-comparar-fin]')) return;
+  comparando = null;
+  pintarPlano();
+});
 
 /** Una línea con cómo sale una distribución: lo que importa para elegir. */
 function lineaPlano(x) {
@@ -952,6 +1064,7 @@ function distribucionesHTML() {
       <p class="hint">${lineaPlano(resumenPlano(s, d.plano))}</p>
       <textarea class="dist-nota" data-dist-nota-de="${esc(d.id)}" rows="2" placeholder="Notas de esta distribución">${esc(d.nota || '')}</textarea>
       <div class="btn-row"><button class="primary" data-dist-usar="${esc(d.id)}">Usar esta</button>
+        <button class="ghost" data-dist-comparar="${esc(d.id)}">Comparar</button>
         <button class="ghost danger" data-dist-borrar="${esc(d.id)}">Borrar</button></div>
     </div>`).join('')}
     <div class="btn-row"><button class="ghost" data-dist-copia>Guardar una copia de la que usas</button></div>
@@ -1098,11 +1211,16 @@ $('#plano-panel').addEventListener('click', ev => {
   } else if (t.id === 'plano-partida') {
     if (!confirm('¿Volver al plano de partida? La distribución que usas queda guardada en Distribuciones.')) return;
     guardarActual(s);
+    versionar(s, { auto: true, origen: origenVersion, mensaje: 'Antes de volver al plano de partida' });
     s.plano = copia(PLANO); seleccion = null;
+    versionar(s, { origen: origenVersion, mensaje: 'Vuelves al plano de partida' });
     recalcular(); pintarPlano();
   } else if (t.closest('[data-dist-usar]')) {
+    versionar(s, { auto: true, origen: origenVersion, mensaje: 'Antes de cambiar de distribución' });
     const res = usarDistribucion(s, t.closest('[data-dist-usar]').dataset.distUsar);
     if (!res) return;
+    versionar(s, { origen: origenVersion, mensaje: `Pasas a «${res.ahora}»` });
+    comparando = null;
     seleccion = null; recalcular(); pintarPlano();
     toast(`Ahora usas «${res.ahora}»; «${res.antes}» queda guardada`);
   } else if (t.closest('[data-dist-borrar]')) {
@@ -1110,6 +1228,26 @@ $('#plano-panel').addEventListener('click', ev => {
     const d = distribucionesDe(s).find(x => x.id === id);
     if (!d || !confirm(`¿Borrar «${d.nombre || 'Sin nombre'}»? No se puede deshacer.`)) return;
     borrarDistribucion(s, id); recalcular(); pintarPlano();
+  } else if (t.closest('[data-dist-comparar]')) {
+    comparar('dist', t.closest('[data-dist-comparar]').dataset.distComparar);
+  } else if (t.closest('[data-version-comparar]')) {
+    comparar('version', t.closest('[data-version-comparar]').dataset.versionComparar);
+  } else if (t.closest('[data-version-volver]')) {
+    const id = t.closest('[data-version-volver]').dataset.versionVolver;
+    const v = versionesDe(s).find(x => x.id === id);
+    if (!v || !confirm(`¿Volver a la versión del ${fechaHora(v.fecha)}? La de ahora queda guardada en el historial.`)) return;
+    volverA(s, id, { origen: origenVersion });
+    comparando = null; seleccion = null;
+    recalcular(); guardarCambio(); pintarPlano();
+    toast('Has vuelto a esa versión; la de antes sigue en el historial');
+  } else if (t.closest('[data-version-guardar]')) {
+    const i = $('[data-version-mensaje]');
+    const v = versionar(s, { origen: origenVersion, mensaje: i?.value || '' });
+    if (!v) { toast('No hay cambios desde la última versión'); return; }
+    guardarCambio(); pintarPanel();
+    toast('Versión guardada');
+  } else if (t.closest('[data-versiones-todas]')) {
+    versionesTodas = true; pintarPanel();
   } else if (t.closest('[data-dist-copia]')) {
     const antes = distribucionesDe(s).length;
     const d = guardarActual(s, `Copia de ${nombreDe(s.plano)}`);
@@ -1244,10 +1382,14 @@ try { localStorage.setItem('navata.pagina', 'casa'); sessionStorage.setItem('nav
 vigilarApk();
 setTimeout(() => sincronizar(), 1200);
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden && versionPendiente) guardarVersionSola();
   if (document.visibilityState === 'visible') sincronizar();
   else if (configPerfil().token) sincronizar();
   // el 3D no pinta con la app en segundo plano
   vista3d?.activar(!document.hidden && vista === 'plano' && planta === '3d');
 });
+
+// El historial empieza con el plano tal como está la primera vez que se abre.
+if (!versionesDe(s).length && !sinTocar() && versionar(s, { auto: true, origen: origenVersion })) guardarCambio();
 
 pintar();
