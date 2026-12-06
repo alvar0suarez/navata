@@ -35,6 +35,35 @@ ok('cada escenario dice qué es', (await p.textContent('.idea-esc')).includes('l
 await p.$eval('[data-norma="plazas"]', el => el.scrollIntoView({ block: 'center' }));
 await p.screenshot({ path: `${OUT}/casa-normativa.png` });
 
+// ── en qué se va el dinero y cómo lo pagas ──
+const barras = await p.$$eval('[data-verify="desglose"] .bd', n => n.map(x => x.dataset.bd));
+ok('en qué se va el dinero, de más a menos', barras[0] === 'Vivienda sobre rasante' && barras.length >= 10, barras.join(' | '));
+ok('sin ahorros ni préstamo, te falta todo', Number(await p.getAttribute('[data-fin-final]', 'data-fin-final')) === total0);
+await p.fill('[data-fin="propios"]', '150.000');
+await p.dispatchEvent('[data-fin="propios"]', 'change');
+await p.fill('[data-fin="prestamo"]', '400000');
+await p.dispatchEvent('[data-fin="prestamo"]', 'change');
+await p.fill('[data-fin="tope"]', '650.000 €');
+await p.dispatchEvent('[data-fin="tope"]', 'change');
+const falta = Number(await p.getAttribute('[data-fin-final]', 'data-fin-final'));
+ok('con tus ahorros y el préstamo, te falta la diferencia', Math.abs(falta - (total0 - 550000)) <= 2, String(falta));
+ok('el peor momento, antes de que el banco suelte lo que retiene', Number(await p.getAttribute('[data-fin-peor]', 'data-fin-peor')) > falta);
+ok('dice cuánto pasas de tu tope', (await p.textContent('[data-verify="dinero"]')).includes('Por encima de tu tope'));
+ok('la gráfica: lo pagado y lo que tienes, con lo que falta', await p.$('.grafica-pagos .gp-pagado') !== null && await p.$('.grafica-pagos .gp-tienes') !== null
+  && (await p.$$('.grafica-pagos .gp-falta')).length > 0);
+await p.$eval('.grafica-pagos', el => el.scrollIntoView({ block: 'center' }));
+const gp = await p.$eval('.grafica-pagos svg', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+await p.mouse.move(gp.x + gp.w * 0.75, gp.y + gp.h * 0.5);
+ok('al tocarla, el mes con sus cifras', await p.isVisible('.gp-tip') && (await p.textContent('.gp-tip')).includes('Pagado'));
+await p.screenshot({ path: `${OUT}/casa-pagos.png` });
+await p.click('[data-exp="pagos-mes"] > summary');
+ok('los pagos, mes a mes', (await p.$$('.pagos-mes .pm')).length >= 10 && (await p.textContent('.pagos-mes')).includes('El banco da'));
+await p.waitForTimeout(500);
+const conFinanzas = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')).finanzas);
+ok('tus números se guardan', conFinanzas.propios === 150000 && conFinanzas.prestamo === 400000 && conFinanzas.tope === 650000, JSON.stringify(conFinanzas));
+const anchoRes = await p.$eval('#resumen', el => el.scrollWidth - el.clientWidth);
+ok('el resumen cabe a lo ancho', anchoRes <= 1, String(anchoRes));
+
 // ── obra › calidades: la chimenea suma ──
 await p.click('[data-view="obra"]');
 ok('Obra abre en Calidades', await p.isVisible('#calidades .seg-sub') && await p.isVisible('[data-cal="chimenea"]'));
@@ -297,6 +326,7 @@ ok('y las bonificaciones de la parte solar', ah0.bonif > 0);
 ok('el paso abierto dice lo que te ahorras y de dónde sale', (await p.textContent('[data-paso-id="geotecnico"] .ahorro-paso')).includes('Te ahorras')
   && (await p.textContent('[data-paso-id="geotecnico"] .ahorro-paso')).includes('IVA'));
 ok('y cómo se hace, tarea a tarea', (await p.$$('[data-paso-id="geotecnico"] .tarea')).length === 4);
+ok('y dónde saber más', (await p.getAttribute('[data-paso-id="geotecnico"] .enlaces-paso a', 'href')).startsWith('https://www.codigotecnico.org/'));
 await p.click('[data-paso-id="geotecnico"] .tarea >> nth=1');
 ok('marcar una tarea la tacha y pone el paso en marcha', await p.$eval('[data-paso-id="geotecnico"]',
   el => el.classList.contains('marcha') && el.querySelectorAll('.tarea.hecha').length === 1));
