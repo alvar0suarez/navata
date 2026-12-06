@@ -3,8 +3,8 @@
 
 import { $, $$, toast, download, debounce, esc, today, uid } from '../util.js';
 import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './modelo.js';
-import { NIVELES, DECISIONES, IDEA_ESCENARIO, ORDEN, ORDENANZA } from './explicaciones.js';
-import { presupuesto, comprobaciones, costeCalidad, areaEstancia, enParcela, fmtEur, fmtN } from './calculo.js';
+import { NIVELES, DECISIONES, IDEA_ESCENARIO, ORDEN, ORDENANZA, QUIEN, QUIEN_NOMBRE } from './explicaciones.js';
+import { presupuesto, comprobaciones, costeCalidad, areaEstancia, enParcela, compararOferta, fmtEur, fmtN } from './calculo.js';
 import { cargar, guardar, estadoInicial, aJSON, deJSON, mezclar } from './estado.js';
 import { crearPlano } from './plano.js';
 import { energia } from './energia.js';
@@ -25,6 +25,7 @@ let obra = 'calidades';    // la última que miraste de las dos de Obra
 let planta = 'baja';
 let seleccion = null;      // estancia elegida en el plano
 let abierta = null;        // partida abierta en el presupuesto
+let ofertaVista = 0;       // la oferta que se compara en el resumen
 let panelAbierto = false;  // lista de estancias desplegada
 const pasosAbiertos = new Set();
 // Desplegables que sobreviven al repintado: se leen del DOM justo antes de pintar
@@ -208,6 +209,33 @@ function energiaResumen() {
 
 const ICONO_NORMA = { ok: '✓', aviso: '!', mal: '✕' };
 
+/** Tu estimación frente a lo que te han ofrecido, apartado por apartado. */
+function ofertasHTML(e) {
+  const ofertas = s.ofertas || [];
+  if (!ofertas.length) return '';
+  const i = Math.min(ofertaVista, ofertas.length - 1);
+  const o = ofertas[i];
+  const c = compararOferta(r, e, o);
+  const fecha = o.fecha ? new Date(o.fecha + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const dif = v => v > 0.5 ? `<span class="dif mas">+${fmtEur(v)}</span>` : v < -0.5 ? `<span class="dif menos">−${fmtEur(-v)}</span>` : '';
+  return `<div class="card" data-verify="ofertas">
+    <div class="card-head"><h2>Frente a lo que te han ofrecido</h2></div>
+    ${ofertas.length > 1 ? `<div class="seg seg-mini" data-oferta>${ofertas.map((x, k) =>
+      `<button data-v="${k}" class="${k === i ? 'on' : ''}">${esc(x.corto || x.quien)}</button>`).join('')}</div>` : ''}
+    <p class="hint"><b>${esc(o.quien)}</b>${fecha ? ` · ${fecha}` : ''}${o.que ? `. ${esc(o.que)}` : ''}</p>
+    <div class="cmp"><div class="cmp-fila cmp-cab"><span></span><span>Tu estimación</span><span>Su cifra</span></div>
+      ${c.filas.map(f => `<div class="cmp-fila${f.oferta ? '' : f.dentro ? ' dentro' : ' falta'}" data-apartado="${f.id}">
+        <span>${esc(f.nombre)}${f.lineas.length ? `<small>${f.lineas.map(l => esc(l.concepto)).join(' · ')}</small>` : ''}</span>
+        <span>${f.app ? fmtEur(f.app) : '—'}</span><span>${f.oferta ? fmtEur(f.oferta) : f.dentro ? 'dentro' : 'no viene'}</span></div>`).join('')}
+      <div class="cmp-fila cmp-total"><span>Total</span><span>${fmtEur(c.app)}</span><span>${fmtEur(c.total)}</span></div>
+    </div>
+    <p class="hint">Diferencia: ${dif(c.diferencia) || 'ninguna'}${c.faltan.length ? `. Lo que tu estimación tiene y su cifra no trae: ${c.faltan.map(f => `${f.nombre} (${fmtEur(f.app)})`).join(', ')}.` : '.'}
+      ${c.filas.some(f => f.dentro) ? ' «Dentro»: va incluido en otra línea de su cifra.' : ''}</p>
+    ${c.m2Casa.app && c.m2Casa.oferta ? `<p class="hint">Solo la casa, por m² construido y sin IVA: ${fmtN(c.m2Casa.oferta)} €/m² en su cifra, ${fmtN(c.m2Casa.app)} €/m² en tu estimación (${ESCENARIOS[e].nombre}).</p>` : ''}
+    ${o.notas ? `<p class="nota-clave">${esc(o.notas)}</p>` : ''}
+  </div>`;
+}
+
 function pintarResumen() {
   recordarAbiertos($('#resumen'));
   const e = esc_();
@@ -244,6 +272,8 @@ function pintarResumen() {
       ${filas.map(([k, v]) => fila(k, fmtEur(v))).join('')}
       ${fila('<b>Total</b>', `<b>${fmtEur(t.total)}</b>`)}
     </div></div>
+
+    ${ofertasHTML(e)}
 
     ${energiaResumen()}
 
@@ -287,6 +317,8 @@ function pintarResumen() {
 }
 
 $('#resumen').addEventListener('click', ev => {
+  const bo = ev.target.closest('[data-oferta] [data-v]');
+  if (bo) { ofertaVista = +bo.dataset.v; pintarResumen(); return; }
   if (ev.target.id === 'sync-conectar') {
     const repo = $('#sync-repo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '');
     const token = $('#sync-token').value.trim();
@@ -585,8 +617,13 @@ function pintarPasos() {
       return `<div class="paso ${st.estado}">
         <button class="paso-est" data-paso="${p.id}" aria-label="Cambiar estado">${ICONO[st.estado]}</button>
         <div class="paso-main">
-          <div class="paso-tit" data-abrir="${p.id}">${esc(p.titulo)}${st.nota && !ab ? ' <span class="badge">nota</span>' : ''}</div>
+          <div class="paso-tit" data-abrir="${p.id}">${esc(p.titulo)}${st.nota && !ab ? ' <span class="badge">nota</span>' : ''}${QUIEN[p.id] && !ab && st.estado !== 'hecho'
+            ? ` <span class="badge quien-${QUIEN[p.id].lo}">${QUIEN[p.id].lo === 'tu' ? 'tú' : QUIEN[p.id].lo === 'empresa' ? 'empresa' : 'a medias'}</span>` : ''}</div>
           ${ab ? `<p class="hint">${esc(p.detalle)}</p>
+            ${QUIEN[p.id] ? `<div class="quien" data-quien="${QUIEN[p.id].lo}">
+              <span class="badge">${QUIEN_NOMBRE[QUIEN[p.id].lo]}</span>
+              <p><b>Tú:</b> ${esc(QUIEN[p.id].tu)}</p><p><b>Empresa:</b> ${esc(QUIEN[p.id].empresa)}</p>
+              <p><b>Cuesta:</b> ${esc(QUIEN[p.id].coste)}</p></div>` : ''}
             <textarea data-nota="${p.id}" rows="2" placeholder="Notas, fechas, contactos…">${esc(st.nota)}</textarea>` : ''}
         </div></div>`;
     }).join('')}</div>`).join('')}`;
@@ -643,6 +680,8 @@ function pintarChips() {
 const vistaParcela = crearVistaParcela({
   svg: $('#plano-svg'), panel: $('#plano-panel'), estado: () => s,
   cambiar: fn => { fn(s); recalcular(); pintarPlano(); },
+  conectado: () => conectado(configPerfil()),
+  sincronizar: () => sincronizar(true),
 });
 
 function pintarPlano() {

@@ -383,7 +383,7 @@ export const PASOS = [
     { id: 'topografia', titulo: 'Levantamiento topográfico',
       detalle: 'Con la app de topografía de al lado: cotas, árboles y fotos. El arquitecto lo necesitará para el encaje y el vaciado.' },
     { id: 'geotecnico', titulo: 'Estudio geotécnico',
-      detalle: 'Unos 1.500-2.500 €. Dice si hay roca o agua bajo el sótano, cuánto cuesta excavar y cómo cimentar. Con sótano, es lo primero: la roca puede mover el presupuesto decenas de miles de euros.' },
+      detalle: 'Unos 1.500-3.000 €. Dice si hay roca o agua bajo el sótano, cuánto cuesta excavar y cómo cimentar. Con sótano, es lo primero: la roca puede mover el presupuesto decenas de miles de euros.' },
     { id: 'acometidas', titulo: 'Comprobar acometidas',
       detalle: 'Agua del Canal, saneamiento y luz trifásica: distancia a las redes y coste de enganche.' },
     { id: 'arboles', titulo: 'Árboles: qué se queda y qué no',

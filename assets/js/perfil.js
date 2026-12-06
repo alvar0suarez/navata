@@ -61,6 +61,13 @@ const igual = (a, b) => canon(a) === canon(b);
  * dos teléfonos que tocan calidades distintas, o pasos distintos, no chocan.
  */
 export function fundir(base, local, remoto, nivel = 0, ruta = '') {
+  // Arriba del todo, una clave que falta aquí y está allí no es algo que se borró:
+  // es algo que esta versión de la app no conoce (una más vieja lo tira al cargar).
+  // Se queda lo de allí; si no, la primera sincronización lo borraría de GitHub.
+  if (nivel === 0 && esObjeto(local) && esObjeto(remoto)) {
+    const faltan = Object.keys(remoto).filter(k => !(k in local));
+    if (faltan.length) local = { ...local, ...Object.fromEntries(faltan.map(k => [k, remoto[k]])) };
+  }
   if (igual(local, remoto)) return { valor: local, conflictos: [] };
   if (local === undefined) return { valor: remoto, conflictos: [] };
   if (remoto === undefined) return { valor: local, conflictos: [] };

@@ -228,6 +228,52 @@ export function presupuesto(s) {
   return { sup, linea, grupos, subtotales, resumen };
 }
 
+// ══════════════════ OFERTAS ══════════════════
+// Una oferta (de un arquitecto, de una constructora) va en el proyecto del dueño
+// (s.ofertas), con sus líneas repartidas en los mismos apartados que la estimación.
+// Así se ve qué da cada uno por lo mismo y, sobre todo, qué deja fuera.
+export const APARTADOS = [
+  ['vivienda', 'Casa sobre rasante (contrata, sin IVA)'],
+  ['sotano', 'Sótano y garaje'],
+  ['exterior', 'Exterior y urbanización'],
+  ['iva', 'IVA de la obra'],
+  ['honorarios', 'Honorarios técnicos, con IVA'],
+  ['estudios', 'Estudios previos'],
+  ['licencia', 'Licencias, ICIO y tasas'],
+  ['acometidas', 'Acometidas'],
+  ['obraNueva', 'Notaría, registro y gestoría'],
+  ['seguros', 'Seguros'],
+  ['contingencia', 'Imprevistos'],
+  ['otros', 'Otras cosas de la oferta'],
+];
+
+/** La estimación y una oferta, apartado por apartado, en un escenario. */
+export function compararOferta(r, e, oferta) {
+  const t = r.resumen[e];
+  const app = {
+    vivienda: r.subtotales.vivienda[e], sotano: r.subtotales.sotano[e], exterior: r.subtotales.exterior[e],
+    iva: t.iva, honorarios: t.honorarios, estudios: t.estudios, licencia: t.licencia, acometidas: t.acometidas,
+    obraNueva: t.obraNueva, seguros: t.seguros, contingencia: t.contingencia, otros: 0,
+  };
+  const suya = Object.fromEntries(APARTADOS.map(([id]) => [id, 0]));
+  const lineas = oferta.lineas || [];
+  for (const l of lineas) if (Number.isFinite(l.importe)) suya[l.apartado in suya ? l.apartado : 'otros'] += l.importe;
+  // Una línea «todo incluido» lleva dentro otros apartados (honorarios, licencias…): no faltan.
+  const dentro = {};
+  for (const l of lineas) for (const id of l.incluye || []) dentro[id] ??= l.concepto;
+  const filas = APARTADOS.map(([id, nombre]) => ({ id, nombre, app: app[id], oferta: suya[id], dentro: suya[id] ? null : dentro[id] || null,
+    lineas: lineas.filter(l => (l.apartado in suya ? l.apartado : 'otros') === id) }))
+    .filter(f => f.app || f.oferta);
+  const total = filas.reduce((s, f) => s + f.oferta, 0);
+  // Lo que la estimación tiene y la oferta no trae: ahí está casi siempre la diferencia.
+  const faltan = filas.filter(f => f.app > 0 && !f.oferta && !f.dentro && f.id !== 'iva');
+  const m2 = r.sup.construida;
+  return {
+    filas, faltan, total, app: t.total, diferencia: t.total - total,
+    m2Casa: { app: m2 ? app.vivienda / m2 : null, oferta: oferta.m2 ? suya.vivienda / oferta.m2 : null },
+  };
+}
+
 /** Lo que cuesta cada calidad en un escenario (sin IVA), o el texto si va incluida. */
 export function costeCalidad(cal, r, e) {
   if (cal.incluido) return cal.incluido;

@@ -157,6 +157,35 @@ ok('la que cambiaste se respeta', mezclar(v2).normativa.ocupacion === 0.35);
 v2.version = 3; v2.normativa.ocupacion = 0.30;
 ok('una vez al día, un 30 % es tuyo', mezclar(v2).normativa.ocupacion === 0.30);
 
+// ── frente a una oferta ──
+const { compararOferta } = await import('../assets/js/casa/calculo.js');
+const conOferta = estadoInicial();
+const oferta = { quien: 'Un arquitecto', m2: 250, lineas: [
+  { concepto: 'Construcción', importe: 480000, apartado: 'vivienda' }, { concepto: 'IVA', importe: 48000, apartado: 'iva' },
+  { concepto: 'Licencias', importe: 20000, apartado: 'licencia' }, { concepto: 'Piscina', importe: 25000, apartado: 'piscina' }] };
+const cmp = compararOferta(presupuesto(conOferta), 1, oferta);
+ok('la oferta suma sus líneas', cmp.total === 573000, String(cmp.total));
+ok('lo que no es un apartado va a «otras cosas»', cmp.filas.find(f => f.id === 'otros').oferta === 25000);
+ok('dice lo que la oferta no trae: sótano, exterior e imprevistos', ['sotano', 'exterior', 'contingencia'].every(id => cmp.faltan.some(f => f.id === id)),
+  cmp.faltan.map(f => f.id).join(', '));
+ok('el m² de casa de cada uno', cmp.m2Casa.oferta === 1920 && cmp.m2Casa.app > 1500, `${cmp.m2Casa.oferta} / ${Math.round(cmp.m2Casa.app)}`);
+const todoIncluido = compararOferta(presupuesto(conOferta), 1, { quien: 'Constructora', m2: 200, lineas: [
+  { concepto: 'Casa llave en mano', importe: 460000, apartado: 'vivienda', incluye: ['honorarios', 'licencia', 'estudios'] }] });
+ok('lo que va dentro de una línea «todo incluido» no falta', !todoIncluido.faltan.some(f => f.id === 'honorarios')
+  && todoIncluido.filas.find(f => f.id === 'honorarios').dentro === 'Casa llave en mano');
+ok('las ofertas no vienen de partida y se guardan', !('ofertas' in estadoInicial())
+  && mezclar({ ...JSON.parse(JSON.stringify(conOferta)), ofertas: [oferta] }).ofertas.length === 1);
+
+// ── lo que esta versión no conoce, se guarda ──
+const deMasNueva = mezclar({ ...JSON.parse(JSON.stringify(estadoInicial())), futuro: { algo: 1 }, tipo: 'navata-casa' });
+ok('lo que trae una versión más nueva se conserva al cargar', deMasNueva.futuro?.algo === 1 && !('tipo' in deMasNueva));
+
+// ── quién hace cada paso ──
+const { QUIEN } = await import('../assets/js/casa/explicaciones.js');
+const { PASOS } = await import('../assets/js/casa/modelo.js');
+const sinQuien = PASOS.flatMap(f => f.pasos).filter(p => !['tu', 'empresa', 'medias'].includes(QUIEN[p.id]?.lo) || !QUIEN[p.id].tu || !QUIEN[p.id].coste).map(p => p.id);
+ok('cada paso dice quién lo hace y lo que cuesta', sinQuien.length === 0, sinQuien.join(', '));
+
 // mover una estancia encima de otra salta como aviso
 const s2 = estadoInicial();
 s2.plano.plantas[1].estancias[2].x = 12;
