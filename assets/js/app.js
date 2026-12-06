@@ -1268,7 +1268,7 @@ renderPhotos();
    dos. Aquí se detecta, se avisa y se aplica cuando el usuario lo acepta. */
 
 // Debe coincidir con VERSION en sw.js
-const APP_VERSION = '2026.12.06-19';
+const APP_VERSION = '2026.12.06-20';
 
 let swReg = null;
 let recargando = false;

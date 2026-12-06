@@ -78,5 +78,43 @@ ok('sin levantamiento, nada', alturaRelativa(s0, null) === null);
 ok('el terreno tiene firma (el 3D se rehace si cambia)', typeof T.firma === 'string' && T.firma !== crearTerreno({ ...proyectoDeLibreta(), points: proyectoDeLibreta().points.slice(1) }).firma);
 ponerTerreno(null);
 
+// ── la rasante, según cómo se mida ──
+// La norma dice «6,50 m sobre rasante» y no cómo se toma con pendiente: cuatro formas,
+// y la app usa la media mientras el Ayuntamiento no diga otra cosa.
+const { REFERENCIAS, mejorSitio } = await import('../assets/js/casa/terreno.js');
+const R = t0.referencias;
+ok('cuatro formas de tomar la rasante; la de partida, la media', Object.keys(REFERENCIAS).every(k => Number.isFinite(R[k]))
+  && t0.referencia === 'media' && R.media === t0.rasante, JSON.stringify(R));
+ok('«manda la más baja» es la menor de las cuatro fachadas', R.porFachada.length === 4 && R.fachadas === Math.min(...R.porFachada.map(f => f.z)));
+ok('la fachada a la calle es una de ellas', R.porFachada.some(f => f.delante === 'calle' && f.z === R.calle));
+const tCalle = tierrasDe(conParcela({ desdeCalle: 6, referencia: 'calle' }), T.cota);
+ok('tomada en la fachada a la calle, la casa sube desde ahí', tCalle.referencia === 'calle' && tCalle.rasante === R.calle && Math.abs(tCalle.suelo - R.calle) < 0.011);
+ok('y con la rasante más alta, se excava menos', (R.calle > R.media) === (tCalle.excavar < t0.excavar), `${t0.excavar} → ${tCalle.excavar}`);
+ok('una forma que no se conoce vale como la media', tierrasDe(conParcela({ desdeCalle: 6, referencia: 'otra' }), T.cota).referencia === 'media');
+
+// ── subir hasta 1,5 m: 1 m es lo seguro ──
+const t15 = tierrasDe(conParcela({ desdeCalle: 6, subida: 1.5 }), T.cota);
+ok('se puede probar hasta 1,5 m, y no más', TIERRAS.subidaSegura === 1 && t15.subida === 1.5
+  && tierrasDe(conParcela({ desdeCalle: 6, subida: 3 }), T.cota).subida === TIERRAS.subidaMax);
+ok('con 1,5 m, todavía menos camiones', t15.camiones <= t1.camiones && t15.excavar < t1.excavar, `${t1.camiones} → ${t15.camiones}`);
+ok('lo que sube el terreno en lo más bajo junto a la casa', t1.subeMax > t1.subida && t1.subeMax <= t1.subida + (t1.rasante - T.zmin) + 0.05,
+  `${t1.subeMax} con ${t1.subida}`);
+ok('la cornisa, desde el terreno subido y desde la rasante', Math.abs(t1.cornisa.desdeRasante - t1.cornisa.desdeSuelo - 1) < 0.011);
+
+// ── dónde queda más alta ──
+// Un terreno que baja 5 cm por metro hacia el fondo: cuanto más cerca de la calle, más alta.
+const puntos = [];
+for (let u = 0; u <= 16; u += 4) for (let v = 0; v <= 32; v += 4) puntos.push({ x: u, y: v, z: -0.05 * v });
+const rampa = crearTerreno({ points: puntos });
+const atras = conParcela({ desdeCalle: 8 });
+const ms = mejorSitio(atras, rampa.cota);
+// (A 2 cm del más alto, el que menos la mueve: no se lleva la casa 25 cm por un centímetro.)
+ok('en una rampa, lo más alto es lo más cerca de la calle', ms.desdeCalle <= 4.25 && ms.gana >= 0.18, JSON.stringify(ms));
+ok('sin moverla de lado si no se gana nada', Math.abs(ms.desdeIzquierda - enParcela(atras).c.u0) < 0.01);
+const ya = mejorSitio(conParcela({ desdeCalle: 4 }), rampa.cota);
+ok('y si ya está ahí, no la mueve', ya.gana === 0 && ya.desdeCalle === 4, JSON.stringify(ya));
+ok('la caché del sitio no se equivoca de casa', rampa.mejorSitio(atras).gana === ms.gana && rampa.mejorSitio(conParcela({ desdeCalle: 4 })).gana === 0);
+ok('sin parcela, nada', mejorSitio(estadoInicial(), rampa.cota) === null);
+
 console.log(fails ? `\n${fails} fallos` : '\ntodo bien');
 process.exit(fails ? 1 : 0);

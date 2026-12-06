@@ -86,9 +86,13 @@ export function mezclar(guardado) {
   // Tus notas y lo que dejas preparado en cada calidad (preparar.js): un objeto por calidad.
   if (esObjeto(guardado.apuntes))
     s.apuntes = Object.fromEntries(Object.entries(guardado.apuntes).filter(([, v]) => esObjeto(v)));
+  // Lo que se pregunta fuera y lo que contestan (consultas.js): un objeto por pregunta.
+  if (esObjeto(guardado.consultas))
+    s.consultas = Object.fromEntries(Object.entries(guardado.consultas).filter(([, v]) => esObjeto(v)));
   // Lo que esta versión no conoce (lo trae una más nueva o lo puso Claude en GitHub)
   // se guarda tal cual: tirarlo sería borrarlo de GitHub en la siguiente sincronización.
-  for (const [k, v] of Object.entries(guardado)) if (!(k in s) && k !== 'tipo' && k !== 'version' && k !== 'apuntes') s[k] = v;
+  for (const [k, v] of Object.entries(guardado))
+    if (!(k in s) && k !== 'tipo' && k !== 'version' && k !== 'apuntes' && k !== 'consultas') s[k] = v;
   s.pasos = { ...base.pasos };
   for (const [id, v] of Object.entries(guardado.pasos || {})) if (s.pasos[id]) s.pasos[id] = { ...s.pasos[id], ...v };
   return s;

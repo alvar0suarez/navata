@@ -94,10 +94,48 @@ ok('dice el desnivel bajo la casa y si cabe el talud', /desnivel/.test(await p.t
   && /talud/.test(await p.textContent('[data-verify="terreno"]')));
 await p.$eval('[data-verify="terreno"]', el => el.scrollIntoView({ block: 'center' }));
 await p.screenshot({ path: `${OUT}/casa-parcela-terreno.png` });
-for (let i = 0; i < 12; i++) await p.click('[data-subida="0.1"]');
+
+// La rasante, según cómo se mida: la norma no lo dice con pendiente.
+const ras = () => p.$eval('[data-verify="terreno"]', el => ({ ref: el.dataset.referencia, rasante: +el.dataset.rasante, excavar: +el.dataset.excavar }));
+const r0 = await ras();
+ok('la rasante, de partida la media del terreno bajo la casa', r0.ref === 'media' && (await p.$$('input[data-referencia]')).length === 4);
+const elegir = async v => {
+  await p.$eval(`input[data-referencia][value="${v}"]`, el => el.scrollIntoView({ block: 'center' }));
+  await p.check(`input[data-referencia][value="${v}"]`);
+};
+await elegir('calle');
+await p.waitForFunction(() => document.querySelector('[data-verify="terreno"]')?.dataset.referencia === 'calle');
+const rc = await ras();
+ok('tomada en la fachada a la calle, la casa sale de otra cota y se excava otra cosa', rc.rasante > r0.rasante && rc.excavar < r0.excavar, `${JSON.stringify(r0)} → ${JSON.stringify(rc)}`);
+await elegir('media');
+await p.waitForFunction(() => document.querySelector('[data-verify="terreno"]')?.dataset.referencia === 'media');
+
+// Dónde queda más alta: un toque la lleva ahí.
+const gana = () => p.$eval('[data-verify="mejor-sitio"]', el => +el.dataset.gana);
+ok('dice dónde quedaría más alta la rasante', (await gana()) >= 0.02 && /más cerca de la calle/.test(await p.textContent('[data-verify="mejor-sitio"]')));
+await p.$eval('[data-par-sitio]', el => el.scrollIntoView({ block: 'center' }));
+await p.click('[data-par-sitio]');
+await p.waitForFunction(() => document.querySelector('[data-verify="mejor-sitio"]')?.dataset.gana === '0');
+const subidaAhi = await ras();
+ok('«Ponerla ahí» la mueve, y la rasante sube', +(await p.inputValue('[data-par="desdeCalle"]')) < 6 && subidaAhi.rasante > r0.rasante, `${r0.rasante} → ${subidaAhi.rasante}`);
+await p.fill('[data-par="desdeCalle"]', '6');
+await p.dispatchEvent('[data-par="desdeCalle"]', 'change');
+await p.click('[data-par-centrar]');
+
+// Subir la casa: hasta 1 m, lo que dijo el arquitecto municipal; hasta 1,5 m, por confirmar.
+for (let i = 0; i < 10; i++) await p.click('button[data-subida="0.1"]');
 const t1 = await ter();
 ok('subir la casa 1 m: menos vaciado y menos camiones', t1.subida === 1 && t1.excavar < t0.excavar && t1.camiones < t0.camiones, JSON.stringify(t1));
-ok('no deja pasar de lo que dijo el ayuntamiento', (await p.textContent('.subida b')).includes('1,00'));
+ok('hasta 1 m es lo que te dijo el arquitecto municipal', (await p.getAttribute('[data-verify="subida-nota"]', 'data-segura')) === '1');
+for (let i = 0; i < 5; i++) await p.click('button[data-subida="0.1"]');
+const t15 = await ter();
+ok('se puede probar hasta 1,5 m: aún menos camiones', t15.subida === 1.5 && t15.camiones <= t1.camiones && t15.excavar < t1.excavar, JSON.stringify(t15));
+ok('pero lo dice: por confirmar, va en la consulta', (await p.getAttribute('[data-verify="subida-nota"]', 'data-segura')) === '0'
+  && /Por confirmar/.test(await p.textContent('[data-verify="subida-nota"]')));
+ok('y de 1,5 m no pasa', await p.$eval('button[data-subida="0.1"]', b => b.disabled) && (await p.textContent('.subida b')).includes('1,50'));
+ok('desde la rasante sin subir, la cornisa no cabría: también va en la consulta', /no cabrían/.test(await p.textContent('[data-verify="cornisa"]')));
+for (let i = 0; i < 5; i++) await p.click('button[data-subida="-0.1"]');
+ok('y se vuelve a 1 m', (await ter()).subida === 1);
 await p.click('[data-view="obra"]');
 await p.click('#calidades .seg-sub [data-ir="presupuesto"]');
 await p.click('[data-pl="excavacion"]');
@@ -110,7 +148,7 @@ ok('los materiales cuentan con tu terreno: camiones a vertedero', await p.isVisi
 ok('y con la parcela, el vidrio sale de los huecos de cada fachada', (await p.textContent('[data-mat="vidrio"]')).includes('huecos'));
 await p.click('[data-view="plano"]');
 await p.click('[data-planta="parcela"]');
-for (let i = 0; i < 10; i++) await p.click('[data-subida="-0.1"]');
+for (let i = 0; i < 10; i++) await p.click('button[data-subida="-0.1"]');
 ok('y se puede volver a la rasante', (await ter()).subida === 0);
 
 // el norte del plano, el de verdad

@@ -12,7 +12,7 @@
 import { buildSurface, smoothSurface, sampleSurface, contours, pointInPoly, distToPoly } from '../geom.js';
 import { enParcela, huella } from './calculo.js';
 import { alturasDe, aUV, deUV } from './volumen.js';
-import { parcelaDe } from './parcela.js';
+import { parcelaDe, colocar, normativaDe } from './parcela.js';
 
 // Cómo se hace el vaciado, para las cuentas. Orientativo: el geotécnico dirá el talud.
 export const TIERRAS = {
@@ -22,8 +22,21 @@ export const TIERRAS = {
   plataforma: 3.0,     // lo que se allana alrededor de la casa: terraza y caminos (m)
   esponjamiento: 1.25, // la tierra excavada abulta un 25 % más que en el terreno
   camion: 12,          // m³ (ya esponjados) por camión
-  subidaMax: 1.0,      // lo que dijo el arquitecto municipal que se puede subir sobre la rasante (m)
+  subidaSegura: 1.0,   // lo que te dijo el arquitecto municipal que se puede subir sobre la rasante (m)
+  subidaMax: 1.5,      // hasta donde se puede probar: de 1 m para arriba, por confirmar (consultas.js)
 };
+
+// Desde dónde se sube la casa y se mide su altura. La U3 (UA4) dice «6,50 m sobre
+// rasante», pero la cédula no dice cómo se toma la rasante con pendiente: va en la
+// consulta al Ayuntamiento. Mientras, la media del terreno bajo la casa. El Avance del
+// Plan General de Galapagar mide en el punto medio de cada fachada: «manda la más baja».
+export const REFERENCIAS = {
+  media: { nombre: 'La media del terreno bajo la casa', supuesto: true },
+  calle: { nombre: 'El punto medio de la fachada a la calle' },
+  esquinas: { nombre: 'La media de las cuatro esquinas' },
+  fachadas: { nombre: 'El punto medio de cada fachada: manda la más baja' },
+};
+export const referenciaDe = P => (REFERENCIAS[P?.referencia] ? P.referencia : 'media');
 const RES = 0.25;      // paso de la rejilla de las cuentas (m)
 const r1 = v => Math.round(v * 10) / 10;
 const r2 = v => Math.round(v * 100) / 100;
@@ -59,6 +72,7 @@ export function crearTerreno(proyecto) {
   const curvas = contours(surf, intervalo).map(c => ({ nivel: c.level, lineas: c.lines.map(l => l.map(p => [p.x, p.y])) }));
   const zs = pts.map(q => q.z);
   let cache = { clave: null, valor: null };
+  let cacheSitio = { clave: null, valor: null };
 
   return {
     n: pts.length, fecha: proyecto.visitDate || null, metodo: surf.method, intervalo,
@@ -73,13 +87,19 @@ export function crearTerreno(proyecto) {
       if (clave !== cache.clave) cache = { clave, valor: tierrasDe(s, cota) };
       return cache.valor;
     },
+    /** Dónde poner la casa para que la rasante quede más alta (con su caché). */
+    mejorSitio(s) {
+      const clave = claveTierras(s);
+      if (clave !== cacheSitio.clave) cacheSitio = { clave, valor: mejorSitio(s, cota) };
+      return cacheSitio.valor;
+    },
   };
 }
 
 // Lo que cambia las tierras: dónde va la casa, su caja, la del sótano y la subida.
 function claveTierras(s) {
   const P = parcelaDe(s);
-  return JSON.stringify([huella(s), huella(s, ['sotano']), P.giro, P.desdeCalle, P.desdeIzquierda, P.subida,
+  return JSON.stringify([huella(s), huella(s, ['sotano']), P.giro, P.desdeCalle, P.desdeIzquierda, P.subida, referenciaDe(P),
     s.normativa?.retCalle, s.normativa?.retLindero, s.normativa?.retFondo, s.normativa?.muro,
     s.parcela?.catastro?.vertices?.length, s.parcela?.catastro?.entrada]);
 }
@@ -107,6 +127,78 @@ export function agrandar(poli, d) {
   return lineas.map((l, i) => corte(lineas[(i + k - 1) % k].p, lineas[(i + k - 1) % k].v, l.p, l.v) || l.p);
 }
 const aObj = p => p.map(([x, y]) => ({ x, y }));
+const bb = pol => ({ u0: Math.min(...pol.map(p => p[0])), u1: Math.max(...pol.map(p => p[0])), v0: Math.min(...pol.map(p => p[1])), v1: Math.max(...pol.map(p => p[1])) });
+
+/** Las cotas del terreno natural bajo la casa colocada en `c`, cada `paso` m. */
+function bajoLaCasa(c, g, cota, paso = RES) {
+  const casaUV = c.esquinas.map(p => aUV(g, p));
+  const b = bb(casaUV), obj = aObj(casaUV);
+  const out = [];
+  for (let u = b.u0 + paso / 2; u < b.u1; u += paso)
+    for (let v = b.v0 + paso / 2; v < b.v1; v += paso)
+      if (pointInPoly(u, v, obj)) out.push(cota(u, v));
+  return out;
+}
+
+/**
+ * La rasante según cada forma de tomarla (REFERENCIAS), con la casa colocada en `c`:
+ * la media bajo la casa, la de las esquinas, el punto medio de cada fachada y el de la
+ * que da a la calle. `bajo`: las cotas bajo la casa, si ya se tienen.
+ */
+export function referenciasEn(c, g, cota, bajo = bajoLaCasa(c, g, cota)) {
+  if (!bajo.length) return null;
+  const media = bajo.reduce((t, z) => t + z, 0) / bajo.length;
+  const esq = c.esquinas.map(p => cota(...aUV(g, p)));
+  const porFachada = c.fachadas.map(f => ({
+    id: f.id, rumbo: f.rumbo, delante: f.delante,
+    z: cota(...aUV(g, [(f.a[0] + f.b[0]) / 2, (f.a[1] + f.b[1]) / 2])),
+  }));
+  const calle = porFachada.find(f => f.delante === 'calle');
+  return {
+    media, esquinas: esq.reduce((t, z) => t + z, 0) / esq.length,
+    calle: calle ? calle.z : media,
+    fachadas: Math.min(...porFachada.map(f => f.z)),
+    porFachada,
+  };
+}
+
+/**
+ * Dónde colocar la casa (sin girarla y sin salirse de los retranqueos) para que la
+ * rasante, tomada como diga `s.parcela.referencia`, quede lo más alta posible: cuanto
+ * más alta, más se sube la casa sin pasar de lo permitido y menos hay que excavar.
+ * Devuelve { desdeCalle, desdeIzquierda, rasante, actual, gana } o null.
+ */
+export function mejorSitio(s, cota, paso = 0.25) {
+  const ep = enParcela(s);
+  if (!ep) return null;
+  const { g, c } = ep;
+  const metodo = referenciaDe(parcelaDe(s));
+  const n = normativaDe(s);
+  const h = huella(s);
+  const de = cc => referenciasEn(cc, g, cota, bajoLaCasa(cc, g, cota, 0.5))?.[metodo];
+  const actual = de(c);
+  if (!Number.isFinite(actual)) return null;
+  const sitios = [];
+  // Una rejilla de sitios, con el de ahora dentro: así quedarse en su sitio de lado es posible.
+  const rejilla = (desde, hasta, ahora) => {
+    const out = [ahora];
+    for (let x = desde; x <= hasta + 1e-9; x += paso) out.push(x);
+    return out;
+  };
+  for (const dc of rejilla(n.retCalle, g.fondo - c.hondo, c.v0)) {
+    for (const di of rejilla(0, g.frente - c.ancho, c.u0)) {
+      const cc = colocar({ ...s, parcela: { ...(s.parcela || {}), desdeCalle: dc, desdeIzquierda: di } }, g, h, n);
+      if (cc.cabe) sitios.push({ desdeCalle: r2(dc), desdeIzquierda: r2(di), rasante: de(cc) });
+    }
+  }
+  const tope = Math.max(actual, ...sitios.map(x => x.rasante));
+  // Si no se gana ni 2 cm, donde está. Si no, de los sitios a 2 cm del más alto, el que
+  // menos se mueve de donde está: no tiene sentido llevarla 5 m por un centímetro.
+  const lejos = x => Math.hypot(x.desdeCalle - c.v0, x.desdeIzquierda - c.u0);
+  const mejor = tope < actual + 0.02 ? { desdeCalle: c.v0, desdeIzquierda: c.u0, rasante: actual }
+    : sitios.filter(x => x.rasante >= tope - 0.02).sort((a, b) => lejos(a) - lejos(b))[0];
+  return { ...mejor, rasante: r2(mejor.rasante), actual: r2(actual), gana: r2(mejor.rasante - actual), metodo };
+}
 
 /**
  * Lo que se mueve de tierra con la casa donde está: el vaciado del sótano (con su
@@ -119,7 +211,7 @@ export function tierrasDe(s, cota) {
   const { g, c } = ep;
   const alt = alturasDe(s);
   const P = parcelaDe(s);
-  const subida = Math.max(0, Math.min(1.5, Number(P.subida) || 0));
+  const subida = Math.max(0, Math.min(TIERRAS.subidaMax, Number(P.subida) || 0));
   const parcelaUV = g.pts.map(p => aUV(g, p));
   const casaUV = c.esquinas.map(p => aUV(g, p));
   const hs = huella(s, ['sotano']);
@@ -127,16 +219,15 @@ export function tierrasDe(s, cota) {
     ? [[hs.x0, hs.y0], [hs.x0 + hs.largo, hs.y0], [hs.x0 + hs.largo, hs.y0 + hs.ancho], [hs.x0, hs.y0 + hs.ancho]].map(([x, y]) => aUV(g, c.aLocalPlano(x, y)))
     : casaUV;
 
-  // El terreno natural bajo la casa: su media es la rasante de la que se sube.
-  const bajo = [];
-  const bb = pol => ({ u0: Math.min(...pol.map(p => p[0])), u1: Math.max(...pol.map(p => p[0])), v0: Math.min(...pol.map(p => p[1])), v1: Math.max(...pol.map(p => p[1])) });
-  const bc = bb(casaUV), casaObj = aObj(casaUV);
-  for (let u = bc.u0 + RES / 2; u < bc.u1; u += RES)
-    for (let v = bc.v0 + RES / 2; v < bc.v1; v += RES)
-      if (pointInPoly(u, v, casaObj)) bajo.push(cota(u, v));
+  // El terreno natural bajo la casa, y la rasante de la que se sube: la media, o como
+  // diga la parcela (REFERENCIAS) mientras el Ayuntamiento no lo aclare.
+  const bajo = bajoLaCasa(c, g, cota);
   if (!bajo.length) return null;
-  const rasante = bajo.reduce((t, z) => t + z, 0) / bajo.length;
+  const refs = referenciasEn(c, g, cota, bajo);
+  const referencia = referenciaDe(P);
+  const rasante = refs[referencia];
   const esquinas = casaUV.map(([u, v]) => ({ u: r2(u), v: r2(v), z: r2(cota(u, v)) }));
+  const casaObj = aObj(casaUV);
 
   const suelo = rasante + subida;                       // el terreno alrededor de la casa, ya allanado
   const fondo = suelo + alt.sotano - TIERRAS.losa;      // el fondo del vaciado
@@ -149,6 +240,7 @@ export function tierrasDe(s, cota) {
 
   let excavar = 0, desmonte = 0, trasdos = 0, rellenoPlataforma = 0, area = 0;
   let profMax = 0, profSuma = 0, nFondo = 0, fueraDeParcela = 0;
+  let subeMax = 0, bajaMax = 0;                       // cuánto cambia el terreno natural alrededor de la casa
   const celda = RES * RES;
   for (let u = zona.u0 + RES / 2; u < zona.u1; u += RES) {
     for (let v = zona.v0 + RES / 2; v < zona.v1; v += RES) {
@@ -165,6 +257,7 @@ export function tierrasDe(s, cota) {
       if (pointInPoly(u, v, sotanoObj)) continue;      // ahí va el sótano: no se rellena
       const tras = zt - cava;                          // el terreno después de cavar
       if (pointInPoly(u, v, plataforma)) {
+        if (!pointInPoly(u, v, casaObj)) { subeMax = Math.max(subeMax, suelo - zt); bajaMax = Math.max(bajaMax, zt - suelo); }
         const falta = suelo - tras;
         if (falta > 0) { if (cava > 0) trasdos += Math.min(falta, cava) * celda; if (falta > cava) rellenoPlataforma += (falta - Math.max(0, cava)) * celda; }
         else if (cava === 0) desmonte += -falta * celda;   // terreno más alto que la plataforma
@@ -185,7 +278,13 @@ export function tierrasDe(s, cota) {
   });
   return {
     rasante: r2(rasante), subida: r2(subida), suelo: r2(suelo), fondo: r2(fondo),
+    referencia,
+    referencias: { media: r2(refs.media), calle: r2(refs.calle), esquinas: r2(refs.esquinas), fachadas: r2(refs.fachadas),
+      porFachada: refs.porFachada.map(f => ({ ...f, z: r2(f.z) })) },
     plantaBaja: r2(suelo + alt.suelo),
+    // La cornisa medida desde el terreno ya subido y desde la rasante sin subir.
+    cornisa: { desdeSuelo: r2(alt.cornisa), desdeRasante: r2(alt.cornisa + subida) },
+    subeMax: r2(subeMax), bajaMax: r2(bajaMax),
     bajoCasa: { min: r2(Math.min(...bajo)), max: r2(Math.max(...bajo)), desnivel: r2(Math.max(...bajo) - Math.min(...bajo)) },
     esquinas,
     excavar: Math.round(excavar), desmonte: Math.round(desmonte),
