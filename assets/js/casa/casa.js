@@ -6,6 +6,7 @@ import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './
 import { NIVELES, DECISIONES, IDEA_ESCENARIO, ORDEN, ORDENANZA, QUIEN, QUIEN_NOMBRE } from './explicaciones.js';
 import { presupuesto, comprobaciones, costeCalidad, areaEstancia, enParcela, compararOferta, resumenPlano, fmtEur, fmtN, ponerTerreno, terrenoPuesto } from './calculo.js';
 import { crearTerreno } from './terreno.js';
+import { materialesDe } from './materiales.js';
 import { distribucionesDe, guardarActual, usarDistribucion, borrarDistribucion, nombreDe } from './distribuciones.js';
 import { cargar, guardar, estadoInicial, aJSON, deJSON, mezclar } from './estado.js';
 import { crearPlano } from './plano.js';
@@ -494,7 +495,7 @@ $('#resumen').addEventListener('pointermove', tocarGrafica);
 $('#resumen').addEventListener('pointerdown', tocarGrafica);
 
 // ══════════════════ CALIDADES ══════════════════
-const subObra = () => `<div class="seg seg-sub">${[['calidades', 'Calidades'], ['presupuesto', 'Partidas'], ['mantenimiento', 'Mantenimiento']].map(([v, t]) =>
+const subObra = () => `<div class="seg seg-sub">${[['calidades', 'Calidades'], ['presupuesto', 'Partidas'], ['materiales', 'Materiales'], ['mantenimiento', 'Mantenimiento']].map(([v, t]) =>
   `<button data-ir="${v}" class="${vista === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
 
 // La partida que dice qué compras en cada escenario para una calidad.
@@ -735,6 +736,26 @@ function pintarMantenimiento() {
       ${cal.meses.map((l, i) => (l.length ? grupoCal(MESES[i], l, i === mes) : '')).join('')}
       ${cal.cadaPocosAnos.length ? grupoCal('Cada pocos años', cal.cadaPocosAnos) : ''}
     </div>`;
+}
+
+// ══════════════════ MATERIALES ══════════════════
+// Cuánto material lleva la casa, del plano, la parcela y tu levantamiento (materiales.js).
+const cantidad = v => fmtN(v, v % 1 && Math.abs(v) < 100 ? 1 : 0);
+function pintarMateriales() {
+  recordarAbiertos($('#materiales'));
+  const m = materialesDe(s, r);
+  $('#materiales').innerHTML = `
+    ${subObra()}
+    <div class="card mat-resumen" data-verify="materiales" data-hormigon="${m.hormigon}" data-acero="${m.acero}" data-terreno="${m.conTerreno ? 1 : 0}">
+      <h2>Lo que lleva tu casa</h2>
+      <p class="hint">Sale del plano, de la parcela${m.conTerreno ? ' y de tu levantamiento' : ''}: cambia el plano y cambia aquí. Es orientativo: las mediciones de verdad vendrán en el proyecto de ejecución; esto sirve para entenderlas y para comprobar presupuestos.</p>
+      ${m.pedir.length ? `<div class="mant-cifras">${m.pedir.map(x => `<div data-pedir="${x.id}"><b>${cantidad(x.cant)}</b><span>${esc(x.ud === 't' ? 't de acero' : x.que.toLowerCase())}</span></div>`).join('')}</div>` : ''}
+      ${m.conTerreno ? '' : '<p class="hint">Sin tu levantamiento, las tierras van a ojo: cárgalo en <a href="index.html">Terreno</a> › Datos.</p>'}
+      ${m.conParcela ? '' : '<p class="hint">Sin la forma de la parcela, la fachada, el vidrio y la cubierta salen de los supuestos.</p>'}
+    </div>
+    ${m.grupos.map(g => `<div class="card" data-mat-grupo="${g.id}"><h2>${esc(g.nombre)}</h2>
+      <ul class="tierras mat-lineas">${g.lineas.map(l => `<li data-mat="${l.id}"><span>${esc(l.que)}</span><b>${cantidad(l.cant)} ${esc(l.ud)}</b><small>${esc(l.como)}</small></li>`).join('')}</ul>
+    </div>`).join('')}`;
 }
 
 // ══════════════════ PRESUPUESTO ══════════════════
@@ -1630,12 +1651,13 @@ function pintar() {
   else if (vista === 'calidades') pintarCalidades();
   else if (vista === 'presupuesto') pintarPresupuesto();
   else if (vista === 'mantenimiento') pintarMantenimiento();
+  else if (vista === 'materiales') pintarMateriales();
   else if (vista === 'energia') vistaEnergia.pintar();
   else if (vista === 'pasos') pintarPasos();
 }
 
 // Calidades, Partidas y Mantenimiento viven juntas en la pestaña Obra.
-const pestana = v => (v === 'calidades' || v === 'presupuesto' || v === 'mantenimiento' ? 'obra' : v);
+const pestana = v => (['calidades', 'presupuesto', 'materiales', 'mantenimiento'].includes(v) ? 'obra' : v);
 
 function irA(v) {
   if (v === 'obra') v = obra;
@@ -1705,6 +1727,6 @@ document.addEventListener('visibilitychange', () => {
 if (!versionesDe(s).length && !sinTocar() && versionar(s, { auto: true, origen: origenVersion })) guardarCambio();
 
 // Se abre en la vista del enlace (casa.html#obra, desde la barra de Terreno); si no, en Resumen.
-const VISTAS = ['resumen', 'plano', 'obra', 'calidades', 'presupuesto', 'mantenimiento', 'energia', 'pasos'];
+const VISTAS = ['resumen', 'plano', 'obra', 'calidades', 'presupuesto', 'materiales', 'mantenimiento', 'energia', 'pasos'];
 const deEnlace = decodeURIComponent(location.hash.slice(1));
 if (VISTAS.includes(deEnlace)) irA(deEnlace); else pintar();
