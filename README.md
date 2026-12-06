@@ -16,6 +16,25 @@ sin cobertura. Hazlo **con conexión, antes de ir a la parcela**.
 
 ---
 
+## Proyecto de la casa
+
+👉 **[Abrir la casa](https://alvar0suarez.github.io/navata/casa.html)** — también desde el botón 🏠 de la app.
+
+Una segunda página de la misma app para llevar el proyecto de la vivienda sobre la parcela.
+Funciona igual: sin cobertura, con los datos guardados en el propio teléfono y copia en `.json`.
+
+| | |
+|---|---|
+| **Resumen** | Total todo incluido en tres escenarios (recomendada, contenida y alta), desglose, edificabilidad y ocupación frente a la ordenanza, y próximos pasos. |
+| **Plano** | Estancias por planta (sótano, baja y alta) que se arrastran y estiran con el dedo, ajustadas a 10 cm. Avisa si dos estancias se pisan o si un dormitorio sale estrecho. Las superficies del plano alimentan el presupuesto. |
+| **Calidades** | Cada mejora con Sí, Opcional o No, y lo que cuesta. Lo que marcas «Sí» entra en el presupuesto al momento. |
+| **Presupuesto** | Partida a partida, con cantidad y precio editables en cada escenario, y los supuestos: impuestos, honorarios, licencia, contingencia y normativa. |
+| **Pasos** | Lo que hay que ir haciendo, por fases, con estado y notas. |
+
+Las cifras de partida y las fórmulas son las de la hoja de cálculo del proyecto, y `test/casa.test.mjs`
+comprueba que la app da los mismos totales. El modelo está en `assets/js/casa/modelo.js` y el cálculo,
+sin pantalla, en `assets/js/casa/calculo.js`.
+
 ## Qué hace
 
 | | |

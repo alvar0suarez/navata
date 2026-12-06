@@ -1,0 +1,337 @@
+// modelo.js — datos de partida del proyecto de la casa.
+//
+// Son los mismos números que la hoja «Estimación casa Madrid · 250 m² + sótano»:
+// supuestos, partidas del presupuesto, calidades, plano por plantas y pasos.
+// Lo que cambias en la app se guarda aparte (estado.js) y se mezcla con esto al
+// cargar, así que actualizar estos valores no pisa tus cambios.
+//
+// Cada partida tiene tres precios: [recomendada, contenida, alta].
+
+export const ESCENARIOS = [
+  { id: 'rec', nombre: 'Recomendada' },
+  { id: 'cont', nombre: 'Contenida' },
+  { id: 'alta', nombre: 'Alta' },
+];
+
+export const SUPUESTOS = {
+  // Si es true, construida, sótano y pavimento salen del plano.
+  superficiesDelPlano: true,
+  construida: 250,        // m² construidos sobre rasante (a mano)
+  sotano: 145,            // m² de sótano (a mano)
+  pavimento: 211,         // m² útiles sobre rasante (a mano)
+  factorConstruido: 1.18, // útil → construido: muros con aislamiento
+  parcela: 505,
+  vidrio: 80,             // m² de ventanas
+  proteccion: 45,         // m² de protección solar exterior
+  ivaObra: 0.10,
+  ivaHonorarios: 0.21,
+  ggbi: 0.19,             // gastos generales + beneficio: contrata → PEM
+  honorarios: [0.085, 0.07, 0.10],
+  icio: 0.04,
+  tasas: 0.01,
+  ajd: 0.0075,
+  notaria: [2000, 2000, 2500],
+  estudios: [3000, 3000, 3000],
+  acometidas: [9000, 6000, 12000],
+  seguros: [3000, 2500, 4000],
+  seguridad: [0.03, 0.03, 0.03],
+  contingencia: [0.08, 0.08, 0.08],
+};
+
+export const NORMATIVA = {
+  ordenanza: 'U3, por confirmar con la cédula urbanística',
+  edificabilidad: 0.5,   // m² construidos por m² de parcela
+  ocupacion: 0.30,       // huella máxima sobre la parcela
+  muro: 0.30,            // espesor de fachada para pasar del interior a la huella
+  anchoMinDormitorio: 2.5,
+};
+
+export const GRUPOS = [
+  { id: 'vivienda', nombre: 'Vivienda sobre rasante', base: 'construida' },
+  { id: 'sotano', nombre: 'Sótano y garaje', base: 'sotano' },
+  { id: 'exterior', nombre: 'Exterior y urbanización' },
+];
+
+const sup = k => c => c.sup[k];
+const S = k => c => c.s.supuestos[k];
+
+// Una partida es: cantidad × precio, si está activa.
+//  cantidad: número (editable) o función del estado (sale de otro sitio).
+//  calidad:  la activa o desactiva lo que marques en Calidades.
+//  activa / precio / porcentaje: reglas especiales.
+export const PARTIDAS = [
+  // ── 1 · vivienda ──
+  { id: 'estructura', grupo: 'vivienda', nombre: 'Estructura y envolvente prefabricada', ud: 'm²',
+    cantidad: sup('construida'), origen: 'superficie construida', precios: [700, 600, 850],
+    nota: 'Muros, forjado, cubierta inclinada a dos aguas (faldón sur largo), fachada y aislamiento, con transporte, grúa y montaje. Para el máximo silencio, panel de hormigón o CLT.' },
+  { id: 'ventanas', grupo: 'vivienda', nombre: 'Ventanales y ventanas (base)', ud: 'm²',
+    cantidad: S('vidrio'), origen: 'm² de vidrio', precios: [780, 560, 950],
+    nota: 'Aluminio con rotura de puente térmico (madera-aluminio en Alta), doble vidrio bajo emisivo con control solar, oscilobatientes y elevables muy estancas.' },
+  { id: 'triple', grupo: 'vivienda', nombre: 'Sobrecoste: triple vidrio con laminado acústico', ud: 'm²',
+    cantidad: S('vidrio'), origen: 'm² de vidrio', precios: [120, 100, 150], calidad: 'triple',
+    nota: 'Triple vidrio con laminado acústico y herrajes más robustos, sobre la ventana base.' },
+  { id: 'minimalistas', grupo: 'vivienda', nombre: 'Sobrecoste: ventanas minimalistas', ud: 'm²',
+    cantidad: S('vidrio'), origen: 'm² de vidrio', precios: [250, 190, 310], calidad: 'minimalistas',
+    nota: 'Perfiles mínimos en toda la casa. Casi todas son correderas: en dormitorios aíslan menos del ruido que una oscilobatiente.' },
+  { id: 'proteccion', grupo: 'vivienda', nombre: 'Protección solar exterior motorizada', ud: 'm²',
+    cantidad: S('proteccion'), origen: 'm² a proteger', precios: [380, 300, 480], calidad: 'proteccion',
+    nota: 'Screen ZIP o lamas orientables en fachadas sur y oeste.' },
+  { id: 'escalera', grupo: 'vivienda', nombre: 'Escalera y barandillas de vidrio', ud: 'ud',
+    cantidad: 1, precios: [18000, 12000, 28000],
+    nota: 'Escalera abierta de acero y madera; vidrio en la pasarela de la doble altura.' },
+  { id: 'aerotermia', grupo: 'vivienda', nombre: 'Aerotermia + suelo radiante/refrescante + ACS', ud: 'ud',
+    cantidad: 1, precios: [27000, 22000, 34000], calidad: 'aerotermia',
+    nota: 'Bomba de calor aire-agua, depósito de agua caliente y control por zonas. Unidad exterior silenciosa, lejos de dormitorios y vecinos.' },
+  { id: 'fancoils', grupo: 'vivienda', nombre: 'Apoyo de frío (fancoils)', ud: 'ud',
+    cantidad: 1, precios: [8000, 0, 12000], calidad: 'fancoils',
+    nota: 'Salón y dormitorios: el suelo refrescante solo no basta en olas de calor.' },
+  { id: 'vmc', grupo: 'vivienda', nombre: 'Ventilación con recuperador de calor', ud: 'ud',
+    cantidad: 1, precios: [10000, 6000, 12000], calidad: 'vmc',
+    nota: 'Doble flujo con filtros y silenciadores; conductos amplios para que no se oiga.' },
+  { id: 'tejaSolar', grupo: 'vivienda', nombre: 'Teja solar en faldón sur (≈14 kWp)', ud: 'm²',
+    cantidad: 98, precios: [290, 240, 300], calidad: 'tejaSolar',
+    nota: 'Teja Borja SOLAR FLAT-5XL: ≈20.000 kWh/año. Precio: sobrecoste frente a la teja plana normal, ya incluida en la envolvente. Contenida: versión CIGS, ≈10 kWp.' },
+  { id: 'inversor', grupo: 'vivienda', nombre: 'Inversor híbrido, batería y respaldo', ud: 'ud',
+    cantidad: 1, precios: [12500, 3500, 18000],
+    activa: c => c.si('tejaSolar'),
+    // Sin batería queda solo el inversor, que es el precio de Contenida.
+    precio: (c, e, p) => (e === 1 || !c.si('bateria')) ? p[1] : p[e],
+    nota: 'Inversor trifásico de 15 kW como máximo (sin permiso de acceso y conexión), batería de 15 kWh ampliable y respaldo de circuitos críticos. Sin batería queda el inversor; sin teja solar, nada.' },
+  { id: 'cargadores', grupo: 'vivienda', nombre: 'Cargadores de coche eléctrico', ud: 'ud',
+    cantidad: 2, precios: [1500, 900, 2500], calidad: 'cargadores',
+    nota: 'Trifásicos de 11 kW con gestión dinámica de potencia y modo solar.' },
+  { id: 'electricidad', grupo: 'vivienda', nombre: 'Electricidad, iluminación y red', ud: 'ud',
+    cantidad: 1, precios: [32000, 23000, 44000],
+    nota: 'Suministro trifásico, cuadro con reserva, LED, red Cat6 con wifi en techo y tubos libres del tejado al cuarto de instalaciones y al garaje.' },
+  { id: 'domotica', grupo: 'vivienda', nombre: 'Domótica completa (la montas tú)', ud: 'ud',
+    cantidad: 1, precios: [12000, 6000, 25000], calidad: 'domotica',
+    nota: 'Material y preinstalación: cableado en estrella al cuadro, neutro en todas las cajas, bus KNX y tubos libres. La programación es tuya.' },
+  { id: 'fontaneria', grupo: 'vivienda', nombre: 'Fontanería y saneamiento', ud: 'ud',
+    cantidad: 1, precios: [17000, 14000, 22000], nota: 'Agua, desagües, pluviales y arquetas.' },
+  { id: 'tabiqueria', grupo: 'vivienda', nombre: 'Tabiquería, techos, acústica y pintura', ud: 'm²',
+    cantidad: sup('construida'), origen: 'superficie construida', precios: [125, 95, 160],
+    nota: 'Suelo flotante con lámina acústica entre plantas, tabiques de doble placa con lana mineral y puertas macizas.' },
+  { id: 'pavimentos', grupo: 'vivienda', nombre: 'Pavimentos interiores', ud: 'm²',
+    cantidad: sup('pavimento'), origen: 'superficie útil', precios: [95, 70, 140],
+    nota: 'Porcelánico de gran formato o tarima multicapa, compatibles con suelo radiante.' },
+  { id: 'carpinteria', grupo: 'vivienda', nombre: 'Carpintería interior y armarios', ud: 'ud',
+    cantidad: 1, precios: [30000, 20000, 45000], nota: 'Puertas a techo, armarios empotrados y vestidor.' },
+  { id: 'cocina', grupo: 'vivienda', nombre: 'Cocina con electrodomésticos', ud: 'ud',
+    cantidad: 1, precios: [35000, 22000, 55000], nota: 'Muebles, encimera, isla y electrodomésticos de gama media-alta.' },
+  { id: 'banos', grupo: 'vivienda', nombre: 'Baños completos', ud: 'ud',
+    cantidad: 3, precios: [9000, 6000, 14000], nota: 'Planta baja, planta alta y baño principal.' },
+  { id: 'banoAccesible', grupo: 'vivienda', nombre: 'Extra: baño de planta baja accesible', ud: 'ud',
+    cantidad: 1, precios: [1000, 800, 1500], calidad: 'banoAccesible',
+    nota: 'Ducha a ras de suelo, puerta ancha y refuerzos para barras.' },
+  { id: 'ascensor', grupo: 'vivienda', nombre: 'Extra: hueco para ascensor futuro', ud: 'ud',
+    cantidad: 1, precios: [4000, 3000, 5000], calidad: 'ascensor',
+    nota: 'Hueco y foso preparados; el ascensor completo costaría 10.000-25.000 € más.' },
+  { id: 'descalcificador', grupo: 'vivienda', nombre: 'Extra: descalcificador', ud: 'ud',
+    cantidad: 1, precios: [2000, 1500, 3000], calidad: 'descalcificador',
+    nota: 'El agua del Canal es blanda: no suele hacer falta.' },
+  { id: 'chimenea', grupo: 'vivienda', nombre: 'Extra: chimenea de leña', ud: 'ud',
+    cantidad: 1, precios: [7000, 5000, 10000], calidad: 'chimenea',
+    nota: 'Estanca y con toma de aire exterior.' },
+  { id: 'lujo', grupo: 'vivienda', nombre: 'Extra: acabados de lujo', ud: 'ud',
+    cantidad: 1, precios: [25000, 15000, 50000], calidad: 'lujo',
+    nota: 'Partida orientativa para mármol, grifería de diseño y similares.' },
+  { id: 'seguridad', grupo: 'vivienda', nombre: 'Seguridad, residuos y control de calidad', ud: '% obra',
+    porcentaje: S('seguridad'), nota: 'Seguridad y salud, gestión de residuos, limpieza y ensayos.' },
+
+  // ── 2 · sótano ──
+  { id: 'excavacion', grupo: 'sotano', nombre: 'Excavación y transporte a vertedero', ud: 'm³',
+    cantidad: c => Math.round(c.sup.sotano * 5.5 / 10) * 10, origen: 'sótano × 5,5 m',
+    precios: [22, 18, 28], nota: 'Vaciado de unos 3,5 m de profundidad con taludes.' },
+  { id: 'muros', grupo: 'sotano', nombre: 'Muros de sótano de hormigón armado', ud: 'm²',
+    cantidad: c => Math.round(4 * Math.sqrt(c.sup.sotano) * 3.3), origen: 'perímetro × altura',
+    precios: [230, 200, 270], nota: 'Junto a medianeras o con agua harían falta muros pantalla, más caros.' },
+  { id: 'losa', grupo: 'sotano', nombre: 'Losa de cimentación', ud: 'm²',
+    cantidad: sup('sotano'), origen: 'superficie de sótano', precios: [100, 85, 120] },
+  { id: 'forjado', grupo: 'sotano', nombre: 'Forjado techo del sótano', ud: 'm²',
+    cantidad: sup('sotano'), origen: 'superficie de sótano', precios: [95, 85, 110],
+    nota: 'Es la base sobre la que se monta la casa prefabricada.' },
+  { id: 'impermeabilizacion', grupo: 'sotano', nombre: 'Impermeabilización y drenaje', ud: 'm²',
+    cantidad: c => c.q.muros, origen: 'm² de muros', precios: [50, 40, 60],
+    nota: 'Lámina, drenaje perimetral y relleno.' },
+  { id: 'acabadosSotano', grupo: 'sotano', nombre: 'Acabados e instalaciones del sótano', ud: 'm²',
+    cantidad: sup('sotano'), origen: 'superficie de sótano', precios: [150, 110, 230],
+    nota: 'Pavimento, pintura, luz, ventilación del garaje, puerta motorizada, escalera y patio inglés.' },
+  { id: 'roca', grupo: 'sotano', nombre: 'Roca o bolos de granito (provisión)', ud: 'ud',
+    cantidad: 1, precios: [15000, 15000, 15000],
+    nota: 'Hasta tener el geotécnico: en el borde de la sierra puede salir granito. Si el estudio sale limpio, ponla a 0.' },
+  { id: 'rampa', grupo: 'sotano', nombre: 'Rampa de acceso al garaje', ud: 'ud',
+    cantidad: 1, precios: [25000, 18000, 35000], activa: c => !c.si('montacoches'),
+    nota: 'Unos 15-18 m de rampa con muros y drenaje. Desaparece si eliges el montacoches.' },
+  { id: 'montacoches', grupo: 'sotano', nombre: 'Montacoches (en vez de rampa)', ud: 'ud',
+    cantidad: 1, precios: [30000, 25000, 40000], calidad: 'montacoches',
+    nota: 'Plataforma con foso y puerta: libera ≈60 m² de jardín y necesita contrato de mantenimiento.' },
+
+  // ── 3 · exterior ──
+  { id: 'vallado', grupo: 'exterior', nombre: 'Vallado y puertas de parcela', ud: 'ud',
+    cantidad: 1, precios: [14000, 10000, 20000], nota: 'Puerta peatonal y puerta de coches motorizada.' },
+  { id: 'terraza', grupo: 'exterior', nombre: 'Terraza y pavimentos exteriores', ud: 'm²',
+    cantidad: 80, precios: [90, 70, 130] },
+  { id: 'jardin', grupo: 'exterior', nombre: 'Jardín y riego automático', ud: 'm²',
+    cantidad: c => c.s.supuestos.parcela - c.sup.sotano - c.q.terraza - (c.si('montacoches') ? 0 : 60),
+    origen: 'parcela − sótano − terraza − rampa', precios: [30, 20, 45],
+    nota: 'Resto de parcela, descontando casa, terraza y unos 60 m² de rampa si no hay montacoches.' },
+  { id: 'drenaje', grupo: 'exterior', nombre: 'Drenaje, pluviales e iluminación exterior', ud: 'ud',
+    cantidad: 1, precios: [5000, 3000, 8000], nota: 'Piscina no incluida (llevaría IVA del 21 %).' },
+];
+
+// Calidades: lo que marques «Sí» entra en el presupuesto; «No» y «Opcional», no.
+//  partida:  cuesta lo que esa partida (aunque esté en «No», para que decidas).
+//  incluido: va dentro de otra partida y no cambia el total.
+//  recomendado: lo que yo marcaría.
+export const CALIDADES = [
+  { id: 'aerotermia', nombre: 'Aerotermia + suelo radiante/refrescante', partida: 'aerotermia', recomendado: 'si', inicial: 'si',
+    porque: 'Calor, frío suave y agua caliente con un solo equipo muy eficiente. En la doble altura, el calor del suelo no se acumula arriba como con aire.' },
+  { id: 'fancoils', nombre: 'Apoyo de frío con fancoils', partida: 'fancoils', recomendado: 'si', inicial: 'si',
+    porque: 'Con tanto vidrio, el suelo refrescante se queda corto en las olas de calor de Madrid.' },
+  { id: 'vmc', nombre: 'Ventilación con recuperador de calor', partida: 'vmc', recomendado: 'si', inicial: 'si',
+    porque: 'Aire filtrado sin abrir ventanas (clave para el silencio) y sin perder calor; evita humedad y CO₂ alto en el despacho.' },
+  { id: 'tejaSolar', nombre: 'Teja solar en todo el faldón sur (≈14 kWp)', partida: 'tejaSolar', recomendado: 'si', inicial: 'si',
+    porque: 'Cubre tu consumo futuro con coches, PC y robots. Se paga en unos 13-15 años, frente a 6-8 con placas: la diferencia es la estética.' },
+  { id: 'bateria', nombre: 'Batería de 15 kWh con respaldo', recomendado: 'si', inicial: 'si',
+    coste: (r, e) => { const l = r.linea.inversor; return l.cantidad * (l.precios[e] - l.precios[1]); },
+    porque: 'Por ahorro tarda más de 15 años en pagarse. Compensa por el respaldo en apagones (despacho, red, frigorífico, domótica). Necesita la teja solar.' },
+  { id: 'proteccion', nombre: 'Protección solar exterior motorizada', partida: 'proteccion', recomendado: 'si', inicial: 'si',
+    porque: 'Sin ella, los ventanales recalientan la casa en verano. Parar el sol por fuera es mucho más eficaz que una cortina.' },
+  { id: 'aleros', nombre: 'Aleros o voladizos a sur', incluido: 'Incluido en la estructura', recomendado: 'si', inicial: 'si',
+    porque: 'Sombra en verano, sol en invierno y cero mantenimiento.' },
+  { id: 'bajoEmisivo', nombre: 'Vidrio bajo emisivo con control solar', incluido: 'Incluido en las ventanas', recomendado: 'si', inicial: 'si',
+    porque: 'Con 80 m² de vidrio, es lo que más decide el confort.' },
+  { id: 'minimalistas', nombre: 'Ventanas minimalistas en toda la casa', partida: 'minimalistas', recomendado: 'opcional', inicial: 'si',
+    porque: 'Lucen en salón y cocina. Casi todas son correderas: en dormitorios aíslan menos del ruido que una oscilobatiente.' },
+  { id: 'triple', nombre: 'Triple vidrio con laminado acústico', partida: 'triple', recomendado: 'si', inicial: 'si',
+    porque: 'La Navata es más fría que Madrid y quieres silencio. Contra el ruido manda el laminado acústico y la estanqueidad.' },
+  { id: 'acustico', nombre: 'Aislamiento acústico entre plantas y despacho', incluido: 'Incluido en tabiquería', recomendado: 'si', inicial: 'si',
+    porque: 'Suelo flotante, tabiques con lana mineral y puertas macizas: la doble altura y las videollamadas propagan mucho el sonido.' },
+  { id: 'red', nombre: 'Red cableada y wifi en techo', incluido: 'Incluida en electricidad', recomendado: 'si', inicial: 'si',
+    porque: 'Barato en obra, caro y feo después.' },
+  { id: 'domotica', nombre: 'Domótica completa (la montas tú)', partida: 'domotica', recomendado: 'si', inicial: 'si',
+    porque: 'Lo crítico es la preinstalación: cableado en estrella, neutro en todas las cajas, tubos libres y bus si vas a KNX.' },
+  { id: 'cargadores', nombre: 'Dos cargadores con gestión dinámica de potencia', partida: 'cargadores', recomendado: 'si', inicial: 'si',
+    porque: 'Trifásicos de 11 kW con modo solar: reparten la potencia con la casa sin subir la potencia contratada.' },
+  { id: 'banoAccesible', nombre: 'Baño de planta baja accesible', partida: 'banoAccesible', recomendado: 'si', inicial: 'si',
+    porque: 'Ducha a ras de suelo y puerta ancha: podrías vivir en planta baja sin obras.' },
+  { id: 'ascensor', nombre: 'Hueco para ascensor futuro', partida: 'ascensor', recomendado: 'opcional', inicial: 'no',
+    porque: 'Con dormitorio y baño abajo quizá no haga falta. El ascensor completo cuesta 10.000-25.000 €.' },
+  { id: 'montacoches', nombre: 'Montacoches en vez de rampa', recomendado: 'opcional', inicial: 'si',
+    coste: (r, e) => r.linea.montacoches.cantidad * r.linea.montacoches.precios[e]
+      - r.linea.rampa.cantidad * r.linea.rampa.precios[e] + 60 * r.linea.jardin.precios[e],
+    porque: 'Sustituye a la rampa: la cifra es la diferencia, contando los ≈60 m² de jardín que ganas. Necesita mantenimiento.' },
+  { id: 'descalcificador', nombre: 'Descalcificador', partida: 'descalcificador', recomendado: 'no', inicial: 'no',
+    porque: 'El agua del Canal de Isabel II es blanda.' },
+  { id: 'chimenea', nombre: 'Chimenea de leña', partida: 'chimenea', recomendado: 'opcional', inicial: 'no',
+    porque: 'Es ambiente, no calefacción: con suelo radiante apenas se usa. Si la quieres, estanca y con toma de aire exterior.' },
+  { id: 'lujo', nombre: 'Acabados de lujo (mármol, grifería de diseño)', partida: 'lujo', recomendado: 'no', inicial: 'no',
+    porque: 'No mejoran el día a día: mejor invertir en envolvente, sol y aire.' },
+  { id: 'unidadExterior', nombre: 'Unidad exterior de aerotermia silenciosa', incluido: 'Incluida en la aerotermia', recomendado: 'si', inicial: 'si',
+    porque: 'Modelo de bajo ruido, lejos de dormitorios y del vecino: en una urbanización tranquila se nota.' },
+];
+
+// Tipos de estancia, para colores y comprobaciones del plano.
+export const TIPOS = {
+  estar: 'Estar',
+  dormir: 'Dormitorio',
+  bano: 'Baño',
+  servicio: 'Servicio',
+  circulacion: 'Paso',
+  garaje: 'Garaje',
+  hueco: 'Hueco (doble altura)',
+};
+
+// Distribución de partida. Coordenadas en metros, interior de la casa:
+// x a lo largo (0 = extremo del salón), y a lo ancho (0 = fachada sur).
+// Respeta los m² del programa: 122 en planta baja y 89 en planta alta (211 útiles).
+const e = (id, nombre, tipo, x, y, w, h) => ({ id, nombre, tipo, x, y, w, h });
+
+export const PLANO = {
+  plantas: [
+    { id: 'sotano', nombre: 'Sótano', estancias: [
+      e('s1', 'Garaje', 'garaje', 0, 0, 6, 7.5),
+      e('s2', 'Instalaciones', 'servicio', 6, 0, 4, 2.5),
+      e('s3', 'Lavandería y tendedero', 'servicio', 6, 2.5, 4, 2.5),
+      e('s4', 'Escalera y vestíbulo', 'circulacion', 6, 5, 4.8, 2.5),
+      e('s5', 'Bodega / trastero', 'servicio', 10, 0, 1.6, 5),
+      e('s6', 'Sala polivalente / gimnasio', 'estar', 11.6, 0, 5.2, 7.5),
+    ] },
+    { id: 'baja', nombre: 'Planta baja', estancias: [
+      e('b1', 'Salón (doble altura)', 'estar', 0, 0, 6, 7.5),
+      e('b2', 'Cocina-comedor', 'estar', 6, 0, 7, 5),
+      e('b3', 'Dormitorio', 'dormir', 13, 0, 3, 5),
+      e('b4', 'Escalera y distribuidor', 'circulacion', 6, 5, 4.8, 2.5),
+      e('b5', 'Despensa', 'servicio', 10.8, 5, 1.6, 2.5),
+      e('b6', 'Recibidor', 'circulacion', 12.4, 5, 2.4, 2.5),
+      e('b7', 'Baño accesible', 'bano', 14.8, 5, 2, 2.5),
+    ] },
+    { id: 'alta', nombre: 'Planta alta', estancias: [
+      e('a1', 'Hueco del salón', 'hueco', 0, 0, 6, 5),
+      e('a1b', 'Hueco del salón', 'hueco', 0, 5, 4.8, 2.5),
+      e('a2', 'Despacho (2 personas)', 'estar', 6, 0, 4, 5),
+      e('a3', 'Dormitorio principal', 'dormir', 10, 0, 3.2, 5),
+      e('a4', 'Dormitorio 2', 'dormir', 13.2, 0, 2.2, 5),
+      e('a5', 'Dormitorio 3', 'dormir', 15.4, 0, 2.2, 5),
+      e('a6', 'Pasarela y escalera', 'circulacion', 4.8, 5, 4.8, 2.5),
+      e('a7', 'Vestidor', 'servicio', 9.6, 5, 2.4, 2.5),
+      e('a8', 'Baño principal', 'bano', 12, 5, 3.2, 2.5),
+      e('a9', 'Baño', 'bano', 15.2, 5, 2, 2.5),
+    ] },
+  ],
+};
+
+// Lo que hay que ir haciendo, por fases.
+export const PASOS = [
+  { fase: 'Parcela y normativa', pasos: [
+    { id: 'cedula', titulo: 'Pedir la cédula urbanística',
+      detalle: 'Al Ayuntamiento de Galapagar. Confirma ordenanza, edificabilidad, ocupación, altura, retranqueos y si exigen pizarra en cubierta.' },
+    { id: 'topografia', titulo: 'Levantamiento topográfico',
+      detalle: 'Con la app de topografía de al lado: cotas, árboles y fotos. El arquitecto lo necesitará para el encaje y el vaciado.' },
+    { id: 'geotecnico', titulo: 'Estudio geotécnico',
+      detalle: 'Unos 1.500-2.500 €. Dice si hay roca o agua bajo el sótano y define la cimentación.' },
+    { id: 'acometidas', titulo: 'Comprobar acometidas',
+      detalle: 'Agua del Canal, saneamiento y luz trifásica: distancia a las redes y coste de enganche.' },
+    { id: 'arboles', titulo: 'Árboles: qué se queda y qué no',
+      detalle: 'Talar o trasplantar necesita licencia; pueden condicionar dónde va la casa.' },
+  ] },
+  { fase: 'Diseño y presupuesto', pasos: [
+    { id: 'programa', titulo: 'Cerrar programa y distribución',
+      detalle: 'En el plano de esta app: estancias, superficies y orientación.' },
+    { id: 'sistema', titulo: 'Elegir sistema prefabricado',
+      detalle: 'Panel de hormigón, CLT o entramado de madera. Para el silencio, mejor masa: hormigón o CLT.' },
+    { id: 'ofertas', titulo: 'Pedir tres ofertas con las mismas partidas',
+      detalle: 'Comprueba qué deja fuera el «llave en mano»: sótano, licencias, acometidas, urbanización, cocina.' },
+    { id: 'arquitecto', titulo: 'Elegir arquitecto',
+      detalle: 'Proyecto básico, de ejecución y dirección de obra. Algunos fabricantes incluyen parte.' },
+    { id: 'anteproyecto', titulo: 'Anteproyecto',
+      detalle: 'Encaje en la parcela, cubierta a dos aguas con faldón sur largo para la teja solar.' },
+  ] },
+  { fase: 'Financiación', pasos: [
+    { id: 'hipoteca', titulo: 'Hipoteca de autopromotor',
+      detalle: 'Pagan por certificaciones de obra; el fabricante cobra buena parte antes del montaje. Cuadra los calendarios antes de firmar.' },
+  ] },
+  { fase: 'Licencias', pasos: [
+    { id: 'basico', titulo: 'Proyecto básico y licencia de obra',
+      detalle: 'Pagas ICIO y tasas. Pide la bonificación del ICIO de la parte solar.' },
+    { id: 'ejecucion', titulo: 'Proyecto de ejecución',
+      detalle: 'Con estudio de seguridad y salud y plan de control de calidad.' },
+    { id: 'seguros', titulo: 'Seguros de obra',
+      detalle: 'Todo riesgo de construcción. El decenal no es obligatorio si eres autopromotor de tu vivienda.' },
+  ] },
+  { fase: 'Obra', pasos: [
+    { id: 'sotano', titulo: 'Excavación y sótano',
+      detalle: '3-4 meses, mientras se fabrica la casa.' },
+    { id: 'montaje', titulo: 'Montaje de la casa', detalle: '2-6 semanas.' },
+    { id: 'instalaciones', titulo: 'Instalaciones y acabados',
+      detalle: '4-6 meses: aerotermia, suelo radiante, ventilación, electricidad trifásica, domótica y teja solar.' },
+    { id: 'autoconsumo', titulo: 'Legalizar el autoconsumo',
+      detalle: 'Hasta 15 kW, trámite simplificado. Comercializadora con compensación y batería virtual.' },
+  ] },
+  { fase: 'Final', pasos: [
+    { id: 'ocupacion', titulo: 'Certificado final y primera ocupación', detalle: 'Lo tramita la dirección de obra con el Ayuntamiento.' },
+    { id: 'obraNueva', titulo: 'Declaración de obra nueva',
+      detalle: 'Notaría, Registro y AJD; después, alta en Catastro.' },
+    { id: 'suministros', titulo: 'Contratar suministros definitivos', detalle: 'Agua, luz y telecomunicaciones.' },
+  ] },
+];

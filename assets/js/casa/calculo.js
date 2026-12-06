@@ -1,0 +1,153 @@
+// calculo.js — el presupuesto, sin pantalla: recibe el estado y devuelve cifras.
+// Replica las fórmulas de la hoja de cálculo, redondeos incluidos, para que las
+// dos den lo mismo. Funciones puras: se prueban en test/casa.test.mjs.
+
+import { PARTIDAS, CALIDADES, GRUPOS, NORMATIVA } from './modelo.js';
+
+const E = [0, 1, 2]; // escenarios: recomendada, contenida, alta
+const suma = a => a.reduce((t, v) => t + v, 0);
+const r2 = v => Math.round(v * 100) / 100;
+// ROUND(x; 0) de la hoja: hacia arriba en el ,5 de los positivos
+const r0 = v => Math.round(v);
+
+export const areaEstancia = e => r2(e.w * e.h);
+
+/** Superficies del plano y las que usa el presupuesto. */
+export function superficies(s) {
+  const planta = id => s.plano.plantas.find(p => p.id === id)?.estancias || [];
+  const util = id => r2(suma(planta(id).filter(e => e.tipo !== 'hueco').map(areaEstancia)));
+  const f = s.supuestos.factorConstruido;
+  const utilBaja = util('baja'), utilAlta = util('alta'), utilSotano = util('sotano');
+  const utilSobre = r2(utilBaja + utilAlta);
+  const delPlano = {
+    construida: Math.round(utilSobre * f),
+    sotano: Math.round(utilSotano * f),
+    pavimento: utilSobre,
+  };
+  const usa = s.supuestos.superficiesDelPlano;
+  return {
+    utilBaja, utilAlta, utilSotano, utilSobre, delPlano,
+    construida: usa ? delPlano.construida : s.supuestos.construida,
+    sotano: usa ? delPlano.sotano : s.supuestos.sotano,
+    pavimento: usa ? delPlano.pavimento : s.supuestos.pavimento,
+  };
+}
+
+/** Caja que ocupan las estancias de unas plantas, con el muro de fachada. */
+export function huella(s, ids = ['baja', 'alta']) {
+  const est = s.plano.plantas.filter(p => ids.includes(p.id)).flatMap(p => p.estancias);
+  if (!est.length) return { largo: 0, ancho: 0, area: 0 };
+  const x0 = Math.min(...est.map(e => e.x)), x1 = Math.max(...est.map(e => e.x + e.w));
+  const y0 = Math.min(...est.map(e => e.y)), y1 = Math.max(...est.map(e => e.y + e.h));
+  const m = 2 * (s.normativa?.muro ?? NORMATIVA.muro);
+  const largo = r2(x1 - x0 + m), ancho = r2(y1 - y0 + m);
+  return { largo, ancho, area: r2(largo * ancho) };
+}
+
+/** Comprobaciones de normativa y de diseño. Cada una: {id, ok, texto, nivel}. */
+export function comprobaciones(s, sup = superficies(s)) {
+  const n = { ...NORMATIVA, ...(s.normativa || {}) };
+  const parcela = s.supuestos.parcela;
+  const maxEdif = r2(parcela * n.edificabilidad);
+  const maxOcup = r2(parcela * n.ocupacion);
+  const h = huella(s);
+  const out = [
+    { id: 'edificabilidad', titulo: 'Edificabilidad', valor: sup.construida, max: maxEdif,
+      ok: sup.construida <= maxEdif, unidad: 'm² construidos' },
+    { id: 'ocupacion', titulo: 'Ocupación', valor: h.area, max: maxOcup,
+      ok: h.area <= maxOcup, unidad: 'm² de huella', detalle: `${fmtN(h.largo, 1)} × ${fmtN(h.ancho, 1)} m con muros` },
+  ];
+  const avisos = [];
+  for (const p of s.plano.plantas) {
+    for (const e of p.estancias) {
+      if (e.tipo === 'dormir' && Math.min(e.w, e.h) < n.anchoMinDormitorio)
+        avisos.push({ planta: p.id, estancia: e.id,
+          texto: `${e.nombre} (${p.nombre.toLowerCase()}): ${fmtN(Math.min(e.w, e.h), 2)} m de ancho, estrecho para un dormitorio` });
+    }
+    const es = p.estancias;
+    for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) {
+      if (solape(es[i], es[j]) > 0.01)
+        avisos.push({ planta: p.id, estancia: es[i].id,
+          texto: `${es[i].nombre} y ${es[j].nombre} se pisan (${p.nombre.toLowerCase()})` });
+    }
+  }
+  return { limites: out, avisos };
+}
+
+export function solape(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/** Presupuesto completo, para los tres escenarios a la vez. */
+export function presupuesto(s) {
+  const sup = superficies(s);
+  const c = { s, sup, si: id => s.calidades[id] === 'si', q: {} };
+  const linea = {};
+  const grupos = Object.fromEntries(GRUPOS.map(g => [g.id, []]));
+
+  for (const p of PARTIDAS) {
+    const precios = s.precios?.[p.id] || p.precios;
+    let l;
+    if (p.porcentaje) {
+      const pct = s.precios?.[p.id] || p.porcentaje(c);
+      const base = E.map(e => suma(grupos[p.grupo].map(x => x.importes[e])));
+      l = { p, id: p.id, cantidad: null, precios: pct, activa: true, porcentaje: true,
+            importes: E.map(e => r0(base[e] * pct[e])) };
+    } else {
+      const manual = typeof p.cantidad !== 'function';
+      const cantidad = manual ? (s.cantidades?.[p.id] ?? p.cantidad) : p.cantidad(c);
+      c.q[p.id] = cantidad;
+      const activa = p.activa ? p.activa(c) : (p.calidad ? c.si(p.calidad) : true);
+      const efectivo = E.map(e => p.precio ? p.precio(c, e, precios) : precios[e]);
+      l = { p, id: p.id, cantidad, manual, precios, efectivo, activa,
+            importes: E.map(e => activa ? cantidad * efectivo[e] : 0) };
+    }
+    linea[p.id] = l;
+    grupos[p.grupo].push(l);
+  }
+
+  const subtotales = Object.fromEntries(GRUPOS.map(g =>
+    [g.id, E.map(e => suma(grupos[g.id].map(l => l.importes[e])))]));
+
+  const S = s.supuestos;
+  const resumen = E.map(e => {
+    const contrato = suma(GRUPOS.map(g => subtotales[g.id][e]));
+    const iva = r0(contrato * S.ivaObra);
+    const conIva = contrato + iva;
+    const pem = contrato / (1 + S.ggbi);
+    const honorarios = r0(pem * S.honorarios[e] * (1 + S.ivaHonorarios));
+    const licencia = r0(pem * (S.icio + S.tasas));
+    const obraNueva = r0(contrato * S.ajd) + S.notaria[e];
+    const contingencia = r0(conIva * S.contingencia[e]);
+    const total = conIva + honorarios + S.estudios[e] + licencia + S.acometidas[e]
+      + obraNueva + S.seguros[e] + contingencia;
+    return {
+      contrato, iva, conIva, honorarios, estudios: S.estudios[e], licencia,
+      acometidas: S.acometidas[e], obraNueva, seguros: S.seguros[e], contingencia, total,
+      m2: r0(total / sup.construida),
+      m2Casa: r0(subtotales.vivienda[e] / sup.construida),
+    };
+  });
+
+  return { sup, linea, grupos, subtotales, resumen };
+}
+
+/** Lo que cuesta cada calidad en un escenario (sin IVA), o el texto si va incluida. */
+export function costeCalidad(cal, r, e) {
+  if (cal.incluido) return cal.incluido;
+  if (cal.coste) return cal.coste(r, e);
+  const l = r.linea[cal.partida];
+  return l.cantidad * (l.efectivo ? l.efectivo[e] : l.precios[e]);
+}
+
+export { CALIDADES };
+
+export function fmtN(v, dec = 0) {
+  const neg = v < 0;
+  const [i, d] = Math.abs(v).toFixed(dec).split('.');
+  const g = i.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (neg ? '−' : '') + g + (d ? ',' + d : '');
+}
+export const fmtEur = v => fmtN(Math.round(v)) + ' €';

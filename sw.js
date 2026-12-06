@@ -3,7 +3,7 @@
 // refrescándose en segundo plano cuando hay red (stale-while-revalidate).
 
 // Al cambiar esta versión hay que cambiar también APP_VERSION en app.js.
-const VERSION = '2026.08.09-6';
+const VERSION = '2026.12.06-1';
 const CACHE = 'navata-' + VERSION;
 
 const ASSETS = [
@@ -11,9 +11,12 @@ const ASSETS = [
   './index.html',
   './procedimiento.html',
   './revision.html',
+  './casa.html',
+  './casa.webmanifest',
   './manifest.webmanifest',
   './assets/icon.svg',
   './assets/css/app.css',
+  './assets/css/casa.css',
   './assets/js/app.js',
   './assets/js/util.js',
   './assets/js/store.js',
@@ -27,6 +30,11 @@ const ASSETS = [
   './assets/js/zip.js',
   './assets/js/guide.js',
   './assets/js/quickmode.js',
+  './assets/js/casa/casa.js',
+  './assets/js/casa/modelo.js',
+  './assets/js/casa/calculo.js',
+  './assets/js/casa/estado.js',
+  './assets/js/casa/plano.js',
 ];
 
 self.addEventListener('install', e => {
