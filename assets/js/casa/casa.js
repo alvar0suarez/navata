@@ -4,7 +4,8 @@
 import { $, $$, toast, download, debounce, esc, today, uid } from '../util.js';
 import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './modelo.js';
 import { NIVELES, DECISIONES, IDEA_ESCENARIO, ORDEN, ORDENANZA, QUIEN, QUIEN_NOMBRE } from './explicaciones.js';
-import { presupuesto, comprobaciones, costeCalidad, areaEstancia, enParcela, compararOferta, fmtEur, fmtN } from './calculo.js';
+import { presupuesto, comprobaciones, costeCalidad, areaEstancia, enParcela, compararOferta, resumenPlano, fmtEur, fmtN } from './calculo.js';
+import { distribucionesDe, guardarActual, usarDistribucion, borrarDistribucion, nombreDe } from './distribuciones.js';
 import { cargar, guardar, estadoInicial, aJSON, deJSON, mezclar } from './estado.js';
 import { crearPlano } from './plano.js';
 import { energia } from './energia.js';
@@ -696,6 +697,7 @@ function pintarPlano() {
 }
 
 function pintarPanel() {
+  recordarAbiertos($('#plano-panel'));
   const p = plantaActual();
   const e = estanciaElegida();
   if (e) {
@@ -729,7 +731,40 @@ function pintarPanel() {
         <span class="li-z">${x.tipo === 'hueco' ? '—' : fmtN(areaEstancia(x), 1) + ' m²'}</span></div>`).join('')}</div>
       <div class="btn-row" style="margin-top:10px"><button class="primary" id="est-add">+ Añadir estancia</button>
         <button class="ghost" id="plano-partida">Volver al plano de partida</button></div>
-    </details>`;
+    </details>
+    ${distribucionesHTML()}`;
+}
+
+/** Una línea con cómo sale una distribución: lo que importa para elegir. */
+function lineaPlano(x) {
+  const mal = v => `<span class="dist-mal">${v}</span>`;
+  return [`${fmtN(x.util)} m² útiles`, x.cumple ? `${fmtN(x.construida)} m² construidos` : mal(`${fmtN(x.construida)} m² construidos, pasa del máximo`),
+    x.cabe === null ? '' : x.cabe ? 'cabe en la parcela' : mal('no cabe en la parcela'),
+    x.puerta === null ? '' : x.puerta ? 'puerta a la calle' : mal('puerta a un lateral'),
+    x.avisos ? mal(`${x.avisos} aviso${x.avisos > 1 ? 's' : ''}`) : '', fmtEur(x.total)].filter(Boolean).join(' · ');
+}
+
+/** Las distribuciones: la que usas y las guardadas, con lo que sale de cada una. */
+function distribucionesHTML() {
+  const guardadas = distribucionesDe(s);
+  const fecha = f => f ? ` · ${new Date(f + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : '';
+  return `<details class="exp" data-exp="distribuciones"${abierto('distribuciones')} data-verify="distribuciones">
+    <summary>Distribuciones (${guardadas.length + 1}) · usas «${esc(nombreDe(s.plano))}»</summary>
+    <div class="dist on" data-dist-actual>
+      <label class="dist-nombre">En uso<input type="text" data-dist-nombre value="${esc(s.plano.nombre || '')}" placeholder="Ponle nombre"></label>
+      <p class="hint">${lineaPlano(resumenPlano(s, s.plano))}${s.plano.autor ? ` · de ${esc(s.plano.autor)}` : ''}${fecha(s.plano.fecha)}</p>
+      ${s.plano.nota ? `<p class="hint">${esc(s.plano.nota)}</p>` : ''}
+    </div>
+    ${guardadas.map(d => `<div class="dist" data-dist="${esc(d.id)}">
+      <div class="dist-cab"><b>${esc(d.nombre || 'Sin nombre')}</b><span class="hint">${d.autor ? esc(d.autor) : ''}${fecha(d.fecha)}</span></div>
+      <p class="hint">${lineaPlano(resumenPlano(s, d.plano))}</p>
+      ${d.nota ? `<p class="hint">${esc(d.nota)}</p>` : ''}
+      <div class="btn-row"><button class="primary" data-dist-usar="${esc(d.id)}">Usar esta</button>
+        <button class="ghost danger" data-dist-borrar="${esc(d.id)}">Borrar</button></div>
+    </div>`).join('')}
+    <div class="btn-row"><button class="ghost" data-dist-copia>Guardar una copia de la que usas</button></div>
+    <p class="hint">Cambiar de distribución no pierde nada: la que dejas se guarda aquí.</p>
+  </details>`;
 }
 
 function refrescarPanel() {
@@ -784,13 +819,34 @@ $('#plano-panel').addEventListener('click', ev => {
     seleccion = null;
     recalcular(); pintarPlano();
   } else if (t.id === 'plano-partida') {
-    if (!confirm('¿Volver al plano de partida? Se pierden los cambios de todas las plantas.')) return;
+    if (!confirm('¿Volver al plano de partida? La distribución que usas queda guardada en Distribuciones.')) return;
+    guardarActual(s);
     s.plano = copia(PLANO); seleccion = null;
     recalcular(); pintarPlano();
+  } else if (t.closest('[data-dist-usar]')) {
+    const res = usarDistribucion(s, t.closest('[data-dist-usar]').dataset.distUsar);
+    if (!res) return;
+    seleccion = null; recalcular(); pintarPlano();
+    toast(`Ahora usas «${res.ahora}»; «${res.antes}» queda guardada`);
+  } else if (t.closest('[data-dist-borrar]')) {
+    const id = t.closest('[data-dist-borrar]').dataset.distBorrar;
+    const d = distribucionesDe(s).find(x => x.id === id);
+    if (!d || !confirm(`¿Borrar «${d.nombre || 'Sin nombre'}»? No se puede deshacer.`)) return;
+    borrarDistribucion(s, id); recalcular(); pintarPlano();
+  } else if (t.closest('[data-dist-copia]')) {
+    const antes = distribucionesDe(s).length;
+    const d = guardarActual(s, `Copia de ${nombreDe(s.plano)}`);
+    recalcular(); pintarPlano();
+    toast(distribucionesDe(s).length > antes ? `Guardada «${d.nombre}»` : `Ya estaba guardada como «${d.nombre}»`);
   }
 });
 
 $('#plano-panel').addEventListener('change', ev => {
+  if ('distNombre' in ev.target.dataset) {
+    const v = ev.target.value.trim();
+    if (v) s.plano.nombre = v; else delete s.plano.nombre;
+    recalcular(); return;
+  }
   const k = ev.target.dataset.est;
   const e = estanciaElegida();
   if (!k || !e) return;

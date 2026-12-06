@@ -180,6 +180,30 @@ ok('las ofertas no vienen de partida y se guardan', !('ofertas' in estadoInicial
 const deMasNueva = mezclar({ ...JSON.parse(JSON.stringify(estadoInicial())), futuro: { algo: 1 }, tipo: 'navata-casa' });
 ok('lo que trae una versión más nueva se conserva al cargar', deMasNueva.futuro?.algo === 1 && !('tipo' in deMasNueva));
 
+// ── distribuciones ──
+const { distribucionesDe, guardarActual, usarDistribucion, borrarDistribucion } = await import('../assets/js/casa/distribuciones.js');
+const { resumenPlano } = await import('../assets/js/casa/calculo.js');
+const conDist = estadoInicial();
+conDist.plano.nombre = 'La de partida';
+const otra = JSON.parse(JSON.stringify(conDist.plano));
+otra.plantas.find(p => p.id === 'baja').estancias[0].w += 1;
+conDist.distribuciones = [{ id: 'd1', nombre: 'Más ancha', autor: 'Claude', plano: otra }];
+const r1 = usarDistribucion(conDist, 'd1');
+ok('usar una distribución la pone en uso y guarda la de antes', r1.ahora === 'Más ancha' && conDist.plano.nombre === 'Más ancha'
+  && distribucionesDe(conDist).length === 1 && distribucionesDe(conDist)[0].nombre === 'La de partida', JSON.stringify(r1));
+usarDistribucion(conDist, distribucionesDe(conDist)[0].id);
+ok('y se puede volver: ninguna se pierde', conDist.plano.nombre === 'La de partida' && distribucionesDe(conDist)[0].nombre === 'Más ancha');
+const n0 = distribucionesDe(conDist).length;
+guardarActual(conDist); guardarActual(conDist);
+ok('guardar una copia no la repite si ya está', distribucionesDe(conDist).length === n0 + 1);
+borrarDistribucion(conDist, distribucionesDe(conDist).at(-1).id);
+ok('borrar quita solo esa', distribucionesDe(conDist).length === n0);
+ok('una id que no existe no hace nada', usarDistribucion(conDist, 'nada') === null && conDist.plano.nombre === 'La de partida');
+const rp = resumenPlano(estadoInicial(), estadoInicial().plano);
+ok('cada distribución con su resumen', rp.util > 200 && rp.construida > 0 && rp.cumple && rp.cabe === null && rp.total > 0, JSON.stringify(rp));
+ok('las distribuciones se guardan', mezclar(JSON.parse(JSON.stringify(conDist))).distribuciones.length === n0
+  && mezclar({ ...JSON.parse(JSON.stringify(conDist)), distribuciones: [{ plano: {} }] }).distribuciones.length === 0);
+
 // ── quién hace cada paso ──
 const { QUIEN } = await import('../assets/js/casa/explicaciones.js');
 const { PASOS } = await import('../assets/js/casa/modelo.js');

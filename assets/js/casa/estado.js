@@ -78,6 +78,9 @@ export function mezclar(guardado) {
   // sin valor de partida, lo que llegue de GitHub no choca con nada al fundir.
   if (guardado.parcela && typeof guardado.parcela === 'object' && !Array.isArray(guardado.parcela))
     s.parcela = guardado.parcela;
+  // Las distribuciones guardadas (Plano › Distribuciones): solo las que tienen plantas.
+  if (Array.isArray(guardado.distribuciones))
+    s.distribuciones = guardado.distribuciones.filter(d => d && Array.isArray(d.plano?.plantas) && d.plano.plantas.length);
   // Las ofertas que te han hecho, tal cual: tampoco tienen valor de partida.
   if (Array.isArray(guardado.ofertas)) s.ofertas = guardado.ofertas.filter(o => o && typeof o === 'object');
   // Lo que esta versión no conoce (lo trae una más nueva o lo puso Claude en GitHub)
