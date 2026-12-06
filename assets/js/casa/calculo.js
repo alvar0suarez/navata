@@ -186,6 +186,12 @@ export function solape(a, b) {
   return w > 0 && h > 0 ? w * h : 0;
 }
 
+// El terreno del levantamiento (terreno.js), si lo hay: lo pone casa.js al abrir y
+// cuando llega uno nuevo. Sin él, el vaciado se estima a ojo con la superficie del sótano.
+let terrenoActual = null;
+export function ponerTerreno(t) { terrenoActual = t || null; }
+export const terrenoPuesto = () => terrenoActual;
+
 /** Presupuesto completo, para los tres escenarios a la vez. */
 export function presupuesto(s) {
   const sup = superficies(s);
@@ -197,7 +203,8 @@ export function presupuesto(s) {
       huerto: Math.round((en.huerto.hoja + en.huerto.fruto) * 10) / 10,
       coches: en.coches.filter(x => x.activo).length,
     },
-    preparadas: preparadas(s), preparado: costePreparado(s) };
+    preparadas: preparadas(s), preparado: costePreparado(s),
+    tierras: terrenoActual ? terrenoActual.tierras(s) : null };
   const linea = {};
   const grupos = Object.fromEntries(GRUPOS.map(g => [g.id, []]));
 
@@ -218,6 +225,8 @@ export function presupuesto(s) {
       l = { p, id: p.id, cantidad, manual, precios, efectivo, activa,
             importes: E.map(e => activa ? cantidad * efectivo[e] : 0) };
       if (p.texto) l.texto = p.texto(c);
+      const origen = p.origenDe?.(c);
+      if (origen) l.origen = origen;
     }
     linea[p.id] = l;
     grupos[p.grupo].push(l);

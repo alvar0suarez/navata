@@ -4,7 +4,8 @@
 import { $, $$, toast, download, debounce, esc, today, uid } from '../util.js';
 import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './modelo.js';
 import { NIVELES, DECISIONES, IDEA_ESCENARIO, ORDEN, ORDENANZA, QUIEN, QUIEN_NOMBRE } from './explicaciones.js';
-import { presupuesto, comprobaciones, costeCalidad, areaEstancia, enParcela, compararOferta, resumenPlano, fmtEur, fmtN } from './calculo.js';
+import { presupuesto, comprobaciones, costeCalidad, areaEstancia, enParcela, compararOferta, resumenPlano, fmtEur, fmtN, ponerTerreno, terrenoPuesto } from './calculo.js';
+import { crearTerreno } from './terreno.js';
 import { distribucionesDe, guardarActual, usarDistribucion, borrarDistribucion, nombreDe } from './distribuciones.js';
 import { cargar, guardar, estadoInicial, aJSON, deJSON, mezclar } from './estado.js';
 import { crearPlano } from './plano.js';
@@ -27,6 +28,9 @@ import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sinc
   topografia, olvidarBases, canon, REPO_POR_DEFECTO } from '../perfil.js';
 
 let s = cargar();
+// El terreno de tu levantamiento (Terreno › la topografía), para el vaciado y la parcela.
+const leerTerreno = () => { try { ponerTerreno(crearTerreno(topografia.leer())); } catch { ponerTerreno(null); } };
+leerTerreno();
 let r = presupuesto(s);
 let en = null;             // la energía se calcula al pedirla (pesa más que el presupuesto)
 const energiaActual = () => (en ??= energia(s, r));
@@ -111,6 +115,7 @@ async function sincronizar(manual = false) {
   try {
     const casa = await sincronizarFichero(cfg, 'casa', casaLocal);
     const topo = await sincronizarFichero(cfg, 'topografia', topografia);
+    if (topo.traido) { leerTerreno(); recalcular(); pintar(); }
     cfg = { ...configPerfil(), ultima: new Date().toISOString(), error: null };
     guardarPerfil(cfg);
     if (casa.conflictos + topo.conflictos) toast('Había cambios en los dos lados: gana este teléfono y lo otro queda guardado en GitHub', 4000);
@@ -755,7 +760,7 @@ function editorLinea(l) {
     ${NIVELES[p.id] ? `<div class="pl-niveles">${nivelesHTML(p.id, importePartida(l))}</div>` : ''}
     ${l.manual
       ? `<label>Cantidad (${p.ud})<input type="number" step="any" inputmode="decimal" data-cant="${p.id}" value="${l.cantidad}"></label>`
-      : `<p class="hint">Cantidad: ${fmtN(l.cantidad, 1)} ${p.ud}, sale de ${esc(p.origen)}.</p>`}
+      : `<p class="hint">Cantidad: ${fmtN(l.cantidad, 1)} ${p.ud}, sale de ${esc(l.origen || p.origen)}.</p>`}
     <div class="row3">${ESCENARIOS.map((x, k) =>
       `<label>${x.nombre} (€/${p.ud})<input type="number" step="any" inputmode="decimal" data-precio="${p.id}" data-k="${k}" value="${l.precios[k]}"></label>`).join('')}</div>
     ${porCalidad ? '<p class="hint">Entra o sale del total desde Calidades.</p>' : ''}
@@ -1157,7 +1162,7 @@ function pintarChips() {
 
 // La parcela: la casa en su sitio, con el norte arriba. Comparte lienzo y panel con el plano.
 const vistaParcela = crearVistaParcela({
-  svg: $('#plano-svg'), panel: $('#plano-panel'), estado: () => s,
+  svg: $('#plano-svg'), panel: $('#plano-panel'), estado: () => s, terreno: () => terrenoPuesto(),
   cambiar: fn => { fn(s); recalcular(); pintarPlano(); },
   conectado: () => conectado(configPerfil()),
   sincronizar: () => sincronizar(true),

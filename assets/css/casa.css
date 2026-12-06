@@ -547,3 +547,18 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .mant-mes:first-of-type{border-top:0}
 .mant-mes.ahora>b{color:var(--accent2)}
 .mant-mes ul{margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.45}
+
+/* ── el terreno del levantamiento en la parcela ── */
+.p-curva{fill:none;stroke:#8fa3b8;stroke-width:0.04;opacity:.55}
+.p-curva.maestra{stroke-width:0.08;opacity:.85}
+.p-cota-terreno{fill:#9aa7b4;font:600 .5px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:var(--bg);stroke-width:0.12px}
+.terreno-parcela{margin:12px 0;padding:10px 12px;background:var(--panel2);border-radius:12px}
+.terreno-parcela .hint{margin:6px 0}
+.subida{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;font-size:13px}
+.paso-num{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.paso-num b{font-variant-numeric:tabular-nums;min-width:58px;text-align:center}
+.tierras{list-style:none;margin:8px 0 0;padding:0}
+.tierras li{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.tierras li b{font-variant-numeric:tabular-nums;text-align:right}
+.tierras li small{grid-column:1/-1;color:var(--txt2);font-size:11.5px}
+.tierras li.aviso b{color:var(--warn,#f0a35e)}

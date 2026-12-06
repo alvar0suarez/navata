@@ -8,6 +8,7 @@ import { esc } from '../util.js';
 import { enParcela, fmtN } from './calculo.js';
 import { parcelaDe, normativaDe, solA, sombra, conclusionesParcela, rumboLargo, MES, LUGAR } from './parcela.js';
 import { sol as produccionSolar } from './energia.js';
+import { curvasEnLocal, TIERRAS } from './terreno.js';
 
 const MARGEN = 4;  // m de aire alrededor de la parcela
 const n1 = v => fmtN(v, Math.abs(v % 1) > 0.05 ? 1 : 0);
@@ -20,7 +21,7 @@ const recibidorDe = s => s.plano.plantas.find(p => p.id === 'baja')?.estancias
  * @param {{svg: SVGSVGElement, panel: HTMLElement, estado: () => object,
  *          cambiar: (fn: (s: object) => void) => void}} o
  */
-export function crearVistaParcela({ svg, panel, estado, cambiar, conectado = () => false, sincronizar = () => {} }) {
+export function crearVistaParcela({ svg, panel, estado, cambiar, terreno = () => null, conectado = () => false, sincronizar = () => {} }) {
   // La hora del sol es de la vista: no se guarda en el proyecto.
   const sol = { mes: 12, hora: 13 };
 
@@ -48,6 +49,16 @@ export function crearVistaParcela({ svg, panel, estado, cambiar, conectado = () 
     }
     // la parcela, lo edificable y la calle
     h += `<polygon class="p-parcela" points="${pts(g.pts)}"/>`;
+    // el terreno de tu levantamiento: sus curvas de nivel, cada 10 cm (la de cada 50, más marcada)
+    const T = terreno();
+    if (T) {
+      h += '<g class="p-curvas" data-verify="curvas">';
+      for (const cv of curvasEnLocal(T, g)) {
+        const maestra = Math.abs(Math.round(cv.nivel / T.intervalo)) % 5 === 0;
+        for (const l of cv.lineas) h += `<polyline class="p-curva${maestra ? ' maestra' : ''}" points="${pts(l)}"/>`;
+      }
+      h += '</g>';
+    }
     h += `<polygon class="p-edificable" points="${pts(c.edificable)}"/>`;
     const cl = g.calle;
     h += `<line class="p-calle" x1="${cl.a[0].toFixed(2)}" y1="${(-cl.a[1]).toFixed(2)}" x2="${cl.b[0].toFixed(2)}" y2="${(-cl.b[1]).toFixed(2)}"/>`;
@@ -77,6 +88,14 @@ export function crearVistaParcela({ svg, panel, estado, cambiar, conectado = () 
       const nombre = e.nombre.replace(/\s*\(.*\)$/, '');
       h += `<g class="sala t-${e.tipo}"><polygon points="${pts(q)}"/>${Math.min(e.w, e.h) >= 2.2
         ? `<text class="p-sala" x="${cx.toFixed(2)}" y="${(-cy).toFixed(2)}">${esc(nombre.length > 14 ? nombre.slice(0, 13) + '…' : nombre)}</text>` : ''}</g>`;
+    }
+    // la cota del terreno en cada esquina de la casa
+    if (T) {
+      for (const q of c.esquinas) {
+        const [u, v] = [(q[0] - g.origen[0]) * g.w[0] + (q[1] - g.origen[1]) * g.w[1], (q[0] - g.origen[0]) * g.d[0] + (q[1] - g.origen[1]) * g.d[1]];
+        const z = T.cota(u, v);
+        h += `<text class="p-cota-terreno" x="${q[0].toFixed(2)}" y="${(-q[1]).toFixed(2)}">${z >= 0 ? '+' : '−'}${fmtN(Math.abs(z), 2)}</text>`;
+      }
     }
     // hacia dónde mira cada fachada
     for (const f of c.fachadas) {
@@ -142,14 +161,56 @@ export function crearVistaParcela({ svg, panel, estado, cambiar, conectado = () 
         <label>a las <b id="sol-hora">${hora(sol.hora)}</b><input type="range" min="6" max="21.5" step="0.25" value="${sol.hora}" data-sol="hora"></label>
         <p class="hint" id="sol-txt">${sl.altura > 0 ? `Sol al ${esc(rumboLargo(sl.acimut))}, a ${Math.round(sl.altura)}° de altura.` : 'De noche.'}</p>
       </div>
+      ${terrenoHTML(s)}
       <ul class="normas" data-verify="parcela-conclusiones">${conc.map(x => `<li class="${x.nivel}" data-conc="${x.id}">
         <span class="ico">${ICO[x.nivel]}</span><div>${esc(x.texto)}</div></li>`).join('')}</ul>
       <p class="hint">Forma y número de las parcelas de alrededor: Catastro. La casa se dibuja con la planta baja del plano; la sombra, con ${n1(n.altura)} m de altura sobre suelo llano.</p>`;
   }
 
+  /** El terreno de tu levantamiento bajo la casa: la subida y lo que se mueve de tierra. */
+  function terrenoHTML(s) {
+    const T = terreno();
+    if (!T) return `<div class="terreno-parcela" data-verify="terreno-vacio"><b>El terreno</b>
+      <p class="hint">Sin tu levantamiento, el vaciado del sótano se estima a ojo. Cárgalo en
+      <a href="index.html">Terreno</a> › Datos y aquí salen las curvas, la rasante y las tierras.</p></div>`;
+    const x = T.tierras(s);
+    if (!x) return '';
+    const m3 = v => `${fmtN(v)} m³`;
+    const z = v => `${v >= 0 ? '+' : '−'}${fmtN(Math.abs(v), 2)} m`;
+    const malos = x.lados.filter(l => !l.cabeTalud);
+    const lado = { calle: 'la calle', fondo: 'el fondo', izquierda: 'el lindero izquierdo', derecha: 'el lindero derecho' };
+    return `<div class="terreno-parcela" data-verify="terreno" data-excavar="${x.excavar}" data-camiones="${x.camiones}" data-subida="${x.subida}">
+      <div class="parcela-cab"><b>El terreno</b><span>${T.n} cotas${T.fecha ? ` · ${esc(T.fecha.split('-').reverse().join('/'))}` : ''}</span></div>
+      <p class="hint">Bajo la casa, de ${z(x.bajoCasa.min)} a ${z(x.bajoCasa.max)}: ${fmtN(x.bajoCasa.desnivel, 2)} m de desnivel. La rasante, la media, queda en ${z(x.rasante)} (cotas de tu libreta, con el fondo a 0).</p>
+      <div class="subida"><span>Subir la casa y lo de alrededor sobre la rasante</span>
+        <div class="paso-num"><button class="ghost mini" data-subida="-0.1" aria-label="Bajar 10 cm">−</button>
+          <b>${fmtN(x.subida, 2)} m</b><button class="ghost mini" data-subida="0.1" aria-label="Subir 10 cm">+</button></div></div>
+      <p class="hint">El arquitecto municipal te dijo que se podía subir hasta ${fmtN(TIERRAS.subidaMax, 0)} m. La planta baja queda ${fmtN(x.plantaBaja - x.rasante, 2)} m por encima de la rasante.
+        Ojo: la altura máxima se mide desde la rasante; pregunta si cuenta la de ahora o la de después del relleno.</p>
+      <ul class="tierras">
+        <li><span>Vaciado del sótano</span><b>${m3(x.excavar + x.desmonte)}</b><small>${fmtN(x.profundidad.media, 1)} m de media, ${fmtN(x.profundidad.max, 1)} m como mucho</small></li>
+        <li><span>Relleno de los muros (trasdós)</span><b>${m3(x.trasdos)}</b></li>
+        <li><span>Relleno de la plataforma</span><b>${m3(x.rellenoPlataforma)}</b><small>${fmtN(TIERRAS.plataforma, 0)} m alrededor de la casa, a la misma cota</small></li>
+        ${x.falta > 0 ? `<li class="aviso"><span>Faltan</span><b>${m3(x.falta)}</b><small>hay que traer tierra</small></li>`
+          : `<li><span>Sobran</span><b>${m3(x.sobra)}</b><small>${m3(x.vertedero)} esponjados: ${x.camiones} camiones a vertedero</small></li>`}
+      </ul>
+      <p class="hint">${malos.length ? `En ${malos.map(l => lado[l.tipo]).join(' y ')} no cabe el talud del vaciado: hará falta entibar o un muro pantalla.`
+        : `El talud del vaciado (${fmtN(x.alcanceTalud, 1)} m por fuera) cabe en la parcela por los cuatro lados.`} El vaciado va en el presupuesto con estas cifras.</p>
+    </div>`;
+  }
+
   // ── lo que se decide ──
   panel.addEventListener('click', ev => {
     const t = ev.target;
+    const sb = t.closest('[data-subida]');
+    if (sb) {
+      cambiar(s => {
+        const P = parcelaDe(s);
+        const v = Math.round(((Number(P.subida) || 0) + Number(sb.dataset.subida)) * 10) / 10;
+        s.parcela = { ...(s.parcela || {}), subida: Math.max(0, Math.min(TIERRAS.subidaMax, v)) };
+      });
+      return;
+    }
     if (t.closest('[data-par-traer]')) { sincronizar(); return; }
     if (t.closest('[data-par-girar]')) {
       cambiar(s => { const P = parcelaDe(s); s.parcela = { ...(s.parcela || {}), giro: (P.giro + 1) % 4, desdeIzquierda: null }; });
