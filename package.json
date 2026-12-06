@@ -6,13 +6,16 @@
   "description": "Levantamiento topográfico de parcela: cotas, curvas de nivel, árboles y fotografías orientadas",
   "scripts": {
     "serve": "python3 -m http.server 8899",
-    "test": "node test/geom.test.mjs && node test/casa.test.mjs && node test/energia.test.mjs && node test/parcela.test.mjs && node test/perfil.test.mjs",
-    "test:e2e": "node test/run-e2e.mjs"
+    "test": "node test/geom.test.mjs && node test/casa.test.mjs && node test/energia.test.mjs && node test/parcela.test.mjs && node test/perfil.test.mjs && node test/volumen.test.mjs",
+    "test:e2e": "node test/run-e2e.mjs",
+    "three": "node scripts/three.mjs"
   },
   "license": "MIT",
   "devDependencies": {
     "@capacitor/cli": "^8.6.3",
-    "playwright": "^1.62.1"
+    "esbuild": "^0.28.2",
+    "playwright": "^1.62.1",
+    "three": "^0.187.0"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

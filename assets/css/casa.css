@@ -299,3 +299,41 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .dist-nombre input{margin-top:4px;width:100%}
 .dist-mal{color:var(--warn)}
 .dist .btn-row{margin-top:8px}
+
+/* ── la casa en 3D ── */
+.plano-3d{position:absolute;inset:0;touch-action:none;background:linear-gradient(#a9bfd3,#d9dfe3);overflow:hidden}
+.plano-3d canvas{display:block;width:100%!important;height:100%!important;touch-action:none}
+.plano-3d[hidden],#plano-svg[hidden]{display:none}
+.v3-aviso{color:#1d2a36;padding:16px;font-size:14px}
+.v3-norte{position:absolute;right:10px;top:10px;width:40px;height:40px;border-radius:50%;background:rgba(12,17,23,.72);
+  border:1px solid rgba(255,255,255,.25);pointer-events:none;transition:transform .08s linear}
+.v3-norte span{position:absolute;left:0;right:0;top:3px;text-align:center;font:700 11px system-ui,sans-serif;color:#ffc94d}
+.v3-norte i{position:absolute;left:50%;top:15px;width:0;height:0;margin-left:-5px;border-left:5px solid transparent;
+  border-right:5px solid transparent;border-bottom:16px solid #ffc94d}
+.plano-wrap.v3-grande .plano-panel{display:none}
+.v3{display:flex;flex-direction:column;gap:8px}
+.v3-vistas button{padding:8px 4px}
+.v3-sol{display:flex;flex-direction:column;gap:6px}
+.v3-hora{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--txt2)}
+.v3-hora input{width:100%;accent-color:var(--accent)}
+.v3-capas{display:flex;gap:6px;flex-wrap:wrap}
+.v3-capas .chip{flex-direction:row;padding:6px 12px}
+.v3-datos{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:13px;line-height:1.4}
+.v3-datos b{color:var(--txt)}
+
+/* ── cómo se vive la casa: reglas y deseos ── */
+.patrones{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.patrones li{display:flex;flex-direction:column;gap:1px;font-size:12.5px;padding:6px 8px;border-radius:8px;background:var(--panel)}
+.patrones li b{font-size:13px;font-weight:600}
+.patrones li i{font-style:normal;display:inline-block;width:1.1em}
+.patrones li span{color:var(--txt2);line-height:1.35}
+.patrones li.ok i{color:var(--accent2)}
+.patrones li.mal{border-left:3px solid var(--danger)}
+.patrones li.mal i{color:var(--danger)}
+.deseos-t{margin:10px 0 4px;font-size:13px;font-weight:600}
+.deseos-t small{font-weight:400;color:var(--txt2)}
+.deseos{list-style:none;margin:0 0 6px;padding:0;display:flex;flex-direction:column;gap:4px}
+.deseos li{display:flex;align-items:center;gap:6px;font-size:13px;background:var(--panel);border-radius:8px;padding:4px 4px 4px 10px}
+.deseos li span{flex:1}
+.deseos li button{padding:4px 8px;font-size:12px}
+.dist-nota{width:100%;box-sizing:border-box;margin-top:6px;font:inherit;font-size:13px;resize:vertical;min-height:2.6em}
