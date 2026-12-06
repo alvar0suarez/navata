@@ -62,6 +62,8 @@ export function crearTerreno(proyecto) {
 
   return {
     n: pts.length, fecha: proyecto.visitDate || null, metodo: surf.method, intervalo,
+    // Para saber si ha cambiado (el 3D se vuelve a levantar solo si cambia algo).
+    firma: `${pts.length}:${zs.reduce((t, z) => t + z, 0).toFixed(3)}:${pts.reduce((t, q) => t + q.x * 7 + q.y * 13, 0).toFixed(2)}`,
     zmin: Math.min(...zs), zmax: Math.max(...zs),
     puntos: pts.map(q => ({ u: q.x, v: q.y, z: q.z, nombre: q.label || '' })),
     cota, curvas,
@@ -193,6 +195,27 @@ export function tierrasDe(s, cota) {
     profundidad: { media: nFondo ? r2(profSuma / nFondo) : 0, max: r2(profMax) },
     areaFondo: Math.round(area), alcanceTalud: r1(alcance),
     lados, fueraDeParcela: Math.round(fueraDeParcela),
+  };
+}
+
+/**
+ * La altura del terreno para el 3D, en metros sobre la plataforma de la casa (donde
+ * apoya: y = 0). Dentro de la plataforma, llano; a 1,5 m de ella ya es el terreno de tu
+ * levantamiento, y entre medias se funde (un talud suave). Recibe un punto local [x, y].
+ * null sin levantamiento o sin parcela.
+ */
+export function alturaRelativa(s, terreno, transicion = 1.5) {
+  if (!terreno) return null;
+  const ep = enParcela(s);
+  const x = ep && terreno.tierras(s);
+  if (!x) return null;
+  const { g, c } = ep;
+  const plataforma = aObj(agrandar(c.esquinas.map(p => aUV(g, p)), TIERRAS.plataforma));
+  return p => {
+    const [u, v] = aUV(g, p);
+    if (pointInPoly(u, v, plataforma)) return 0;
+    const k = Math.min(1, distToPoly(u, v, plataforma) / transicion);
+    return (terreno.cota(u, v) - x.suelo) * k;
   };
 }
 

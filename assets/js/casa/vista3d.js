@@ -13,8 +13,9 @@
 
 import * as T from '../../vendor/three-navata.js';
 import { azar, lienzo, textura, ruido, L2T, caja, Cubos, letrero } from './tres.js';
-import { enParcela } from './calculo.js';
-import { volumenDe, muroConHuecos, puertaDe, enFachada, deUV, claseDe, envolventeVecina, vecinosDe, ESTADOS_VECINA } from './volumen.js';
+import { enParcela, terrenoPuesto } from './calculo.js';
+import { alturaRelativa } from './terreno.js';
+import { volumenDe, muroConHuecos, puertaDe, enFachada, deUV, aUV, claseDe, envolventeVecina, vecinosDe, ESTADOS_VECINA } from './volumen.js';
 import { arbolesDeFoto } from './arboleda.js';
 import { solA, rumboLargo, MES } from './parcela.js';
 import { patronesDe } from './patrones.js';
@@ -192,6 +193,52 @@ function suelo(pts, z, uv = 1) {
   return g;
 }
 
+/**
+ * El suelo de la parcela con el relieve de tu levantamiento: una malla tendida de la
+ * esquina izquierda de la calle a las del fondo (la parcela tiene cuatro lados), con la
+ * altura de cada punto. Devuelve la geometría y la cota más baja (para la foto aérea).
+ */
+function sueloConRelieve(g, altura, paso = 0.5) {
+  const esq = g.pts.map(p => ({ p, uv: aUV(g, p) })).sort((a, b) => a.uv[1] - b.uv[1]);
+  const [A, B] = esq.slice(0, 2).sort((a, b) => a.uv[0] - b.uv[0]).map(x => x.p);
+  const [D, C] = esq.slice(2).sort((a, b) => a.uv[0] - b.uv[0]).map(x => x.p);
+  const nx = Math.max(2, Math.ceil(g.frente / paso)), ny = Math.max(2, Math.ceil(g.fondo / paso));
+  const pos = [], uvs = [], idx = [];
+  let min = Infinity;
+  for (let j = 0; j <= ny; j++) {
+    for (let i = 0; i <= nx; i++) {
+      const a = i / nx, b = j / ny;
+      const p = [0, 1].map(k => (1 - a) * (1 - b) * A[k] + a * (1 - b) * B[k] + a * b * C[k] + (1 - a) * b * D[k]);
+      const y = altura(p) + 0.005;
+      if (y < min) min = y;
+      const v = L2T(p, y);
+      pos.push(v.x, v.y, v.z);
+      uvs.push(p[0], p[1]);
+    }
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+    idx.push(a, b, d, a, d, c);
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  // que mire hacia arriba: el sentido de giro depende de cómo esté la parcela
+  if (geo.attributes.normal.getY(0) < 0) {
+    geo.setIndex(idx.map((_, k) => idx[k - (k % 3) + 2 - (k % 3)]));
+    geo.computeVertexNormals();
+  }
+  return { geo, min };
+}
+
+/** [a, b] en trozos de como mucho `max` metros: la valla baja escalonada con el terreno. */
+const trozos = (a, b, max = 2) => {
+  const n = Math.max(1, Math.ceil((b - a) / max));
+  return Array.from({ length: n }, (_, i) => [a + (b - a) * i / n, a + (b - a) * (i + 1) / n]);
+};
+
 /** Un trozo recto entre dos puntos locales, de ancho w, de z0 a z1 (calles, aceras, caminos, muretes). */
 function tira(p, q, w, z0, z1) {
   const d = [q[0] - p[0], q[1] - p[1]];
@@ -271,6 +318,12 @@ function levantar(s, vol, mat) {
   const { g, c, alt, huecos, tejado: tej, accesos: acc, cotas } = vol;
   const muro = s.normativa?.muro ?? 0.3;
   const casa = new Cubos(), techo = new Cubos(), fuera = new Cubos(), valla = new Cubos();
+  // El relieve de tu levantamiento (terreno.js): la casa apoya en su plataforma, a y = 0,
+  // y lo demás (la valla, el camino, la calle) va a la altura del terreno en su sitio.
+  const altura = alturaRelativa(s, terrenoPuesto());
+  const relieve = altura && g.pts.length === 4 ? sueloConRelieve(g, altura) : null;
+  const h = p => (relieve ? altura(p) : 0);
+  const enterrar = relieve ? 0.3 : 0;   // con relieve, los muretes bajan un poco: que no floten
 
   // ── el suelo: alrededor, la parcela y la calle ──
   const campo = new T.PlaneGeometry(900, 900);
@@ -279,16 +332,17 @@ function levantar(s, vol, mat) {
   const mCampo = new T.Mesh(campo, mat.campo);
   mCampo.position.y = -0.02; mCampo.receiveShadow = true;
   raiz.add(mCampo);
-  const parcela = new T.Mesh(suelo(g.pts, 0.005), mat.cesped);
+  const parcela = new T.Mesh(relieve ? relieve.geo : suelo(g.pts, 0.005), mat.cesped);
   parcela.receiveShadow = true;
   raiz.add(parcela);
   {
     const l = g.calle, t = [(l.b[0] - l.a[0]) / l.largo, (l.b[1] - l.a[1]) / l.largo], n = l.fuera;
     const p0 = [l.a[0] - t[0] * 70, l.a[1] - t[1] * 70], p1 = [l.b[0] + t[0] * 70, l.b[1] + t[1] * 70];
     const off = (p, k) => [p[0] + n[0] * k, p[1] + n[1] * k];
-    deCalle.add(mat.acera, tira(off(p0, 0.8), off(p1, 0.8), 1.6, -0.02, 0.14));
-    deCalle.add(mat.asfalto, tira(off(p0, 4.8), off(p1, 4.8), 6.4, -0.02, 0.01));
-    deCalle.add(mat.acera, tira(off(p0, 8.8), off(p1, 8.8), 1.6, -0.02, 0.14));
+    const hc = h([(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2]);   // la calle, a la altura del terreno en su borde
+    deCalle.add(mat.acera, tira(off(p0, 0.8), off(p1, 0.8), 1.6, hc - 0.02 - enterrar, hc + 0.14));
+    deCalle.add(mat.asfalto, tira(off(p0, 4.8), off(p1, 4.8), 6.4, hc - 0.02 - enterrar, hc + 0.01));
+    deCalle.add(mat.acera, tira(off(p0, 8.8), off(p1, 8.8), 1.6, hc - 0.02 - enterrar, hc + 0.14));
   }
 
   // ── la casa: zócalo, muros con sus huecos, carpinterías, la entrada ──
@@ -392,10 +446,14 @@ function levantar(s, vol, mat) {
     let tramosV = [[0, l.largo]];
     for (const [c0, c1] of cortes) tramosV = tramosV.flatMap(([a, b]) => (c1 <= a || c0 >= b ? [[a, b]] : [[a, c0], [c1, b]].filter(([p, q]) => q - p > 0.05)));
     for (const [a, b] of tramosV) {
-      valla.add(mat.granito, tira(en(a, 0.17), en(b, 0.17), 0.34, 0, 0.8));
-      if (l.tipo === 'calle') {
-        valla.add(mat.carpinteria, tira(en(a, 0.17), en(b, 0.17), 0.04, 1.96, 2.0));
-        for (let x = a + 0.06; x < b - 0.03; x += 0.11) valla.add(mat.carpinteria, tira(en(x - 0.012, 0.17), en(x + 0.012, 0.17), 0.025, 0.8, 1.97));
+      // a trozos: con relieve, cada uno a la altura del terreno en su sitio (sin relieve, uno solo)
+      for (const [a1, b1] of relieve ? trozos(a, b) : [[a, b]]) {
+        const hz = h(en((a1 + b1) / 2, 0.17));
+        valla.add(mat.granito, tira(en(a1, 0.17), en(b1, 0.17), 0.34, hz - enterrar, hz + 0.8));
+        if (l.tipo === 'calle') {
+          valla.add(mat.carpinteria, tira(en(a1, 0.17), en(b1, 0.17), 0.04, hz + 1.96, hz + 2.0));
+          for (let x = a1 + 0.06; x < b1 - 0.03; x += 0.11) valla.add(mat.carpinteria, tira(en(x - 0.012, 0.17), en(x + 0.012, 0.17), 0.025, hz + 0.8, hz + 1.97));
+        }
       }
     }
     if (l.tipo !== 'calle') {
@@ -404,7 +462,9 @@ function levantar(s, vol, mat) {
       const a = malla.attributes.uv;
       for (let i = 0; i < a.count; i++) a.setXY(i, a.getX(i) * l.largo, a.getY(i) * 1.2);
       const ex = new T.Vector3(t[0], 0, -t[1]), ey = new T.Vector3(0, 1, 0), ez = new T.Vector3().crossVectors(ex, ey);
-      malla.applyMatrix4(new T.Matrix4().makeBasis(ex, ey, ez).setPosition(L2T([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 1.4)));
+      // la malla sigue la altura media del terreno a lo largo del lado
+      const hm = relieve ? [0.1, 0.3, 0.5, 0.7, 0.9].reduce((t, k) => t + h(en(l.largo * k, 0.17)), 0) / 5 : 0;
+      malla.applyMatrix4(new T.Matrix4().makeBasis(ex, ey, ez).setPosition(L2T([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 1.4 + hm)));
       const mm = new T.Mesh(malla, mat.malla);
       mm.castShadow = true;
       capas.valla.add(mm);
@@ -412,12 +472,13 @@ function levantar(s, vol, mat) {
       // machones de piedra y las hojas de las cancelas, de barrotes como la valla
       for (const x of cancelasEn) {
         const [c0, c1] = [x.a, x.b].map(p => (p[0] - l.a[0]) * t[0] + (p[1] - l.a[1]) * t[1]).sort((p, q) => p - q);
-        for (const cc of [c0 - 0.22, c1 + 0.22]) valla.add(mat.granito, tira(en(cc - 0.22, 0.2), en(cc + 0.22, 0.2), 0.44, 0, 2.15));
-        valla.add(mat.carpinteria, tira(en(c0, 0.22), en(c1, 0.22), 0.05, 1.92, 2.0));
-        valla.add(mat.carpinteria, tira(en(c0, 0.22), en(c1, 0.22), 0.05, 0.06, 0.14));
-        for (let k = c0 + 0.06; k < c1 - 0.03; k += 0.11) valla.add(mat.carpinteria, tira(en(k - 0.012, 0.22), en(k + 0.012, 0.22), 0.025, 0.06, 1.95));
+        const hz = h(en((c0 + c1) / 2, 0.2));
+        for (const cc of [c0 - 0.22, c1 + 0.22]) valla.add(mat.granito, tira(en(cc - 0.22, 0.2), en(cc + 0.22, 0.2), 0.44, hz - enterrar, hz + 2.15));
+        valla.add(mat.carpinteria, tira(en(c0, 0.22), en(c1, 0.22), 0.05, hz + 1.92, hz + 2.0));
+        valla.add(mat.carpinteria, tira(en(c0, 0.22), en(c1, 0.22), 0.05, hz + 0.06, hz + 0.14));
+        for (let k = c0 + 0.06; k < c1 - 0.03; k += 0.11) valla.add(mat.carpinteria, tira(en(k - 0.012, 0.22), en(k + 0.012, 0.22), 0.025, hz + 0.06, hz + 1.95));
         if (x.tipo === 'peatonal') { // buzón y videoportero en el machón
-          valla.add(mat.carpinteria, tira(en(c1 + 0.08, -0.01), en(c1 + 0.36, -0.01), 0.04, 1.1, 1.5));
+          valla.add(mat.carpinteria, tira(en(c1 + 0.08, -0.01), en(c1 + 0.36, -0.01), 0.04, hz + 1.1, hz + 1.5));
         }
       }
     }
@@ -428,17 +489,22 @@ function levantar(s, vol, mat) {
     const p = cam[i], q = cam[i + 1];
     const d = [q[0] - p[0], q[1] - p[1]], L = Math.hypot(d[0], d[1]);
     const e = [d[0] / L * 0.6, d[1] / L * 0.6];
-    fuera.add(mat.losas, tira([p[0] - e[0], p[1] - e[1]], [q[0] + e[0], q[1] + e[1]], 1.2, 0, 0.04));
+    const hz = h([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+    fuera.add(mat.losas, tira([p[0] - e[0], p[1] - e[1]], [q[0] + e[0], q[1] + e[1]], 1.2, hz - enterrar / 3, hz + 0.04));
   }
   if (acc.montacoches) {
     const mc = acc.montacoches;
     const pts = [deUV(g, mc.u0, mc.v0), deUV(g, mc.u1, mc.v0), deUV(g, mc.u1, mc.v1), deUV(g, mc.u0, mc.v1)];
-    fuera.add(mat.chapa, tira(deUV(g, (mc.u0 + mc.u1) / 2, mc.v0), deUV(g, (mc.u0 + mc.u1) / 2, mc.v1), mc.ancho, 0, 0.035));
-    const borde = new T.LineLoop(new T.BufferGeometry().setFromPoints(pts.map(p => L2T(p, 0.04))), mat.amarillo);
+    const hmc = h(deUV(g, (mc.u0 + mc.u1) / 2, (mc.v0 + mc.v1) / 2));
+    fuera.add(mat.chapa, tira(deUV(g, (mc.u0 + mc.u1) / 2, mc.v0), deUV(g, (mc.u0 + mc.u1) / 2, mc.v1), mc.ancho, hmc - enterrar, hmc + 0.035));
+    const borde = new T.LineLoop(new T.BufferGeometry().setFromPoints(pts.map(p => L2T(p, hmc + 0.04))), mat.amarillo);
     raiz.add(borde);
     // de la cancela de coches al montacoches, losas
     const cc = acc.cancelas.find(x => x.tipo === 'coches');
-    if (cc && mc.v0 > 0.25) fuera.add(mat.losas, tira(deUV(g, (cc.u0 + cc.u1) / 2, 0), deUV(g, (cc.u0 + cc.u1) / 2, mc.v0), cc.u1 - cc.u0, 0, 0.03));
+    if (cc && mc.v0 > 0.25) {
+      const hl = h(deUV(g, (cc.u0 + cc.u1) / 2, mc.v0 / 2));
+      fuera.add(mat.losas, tira(deUV(g, (cc.u0 + cc.u1) / 2, 0), deUV(g, (cc.u0 + cc.u1) / 2, mc.v0), cc.u1 - cc.u0, hl - enterrar / 3, hl + 0.03));
+    }
   }
   // la unidad exterior de la aerotermia, junto a la fachada que no da a la calle ni al jardín
   if (s.calidades?.unidadExterior === 'si' && s.calidades?.aerotermia !== 'no') {
@@ -572,7 +638,7 @@ function levantar(s, vol, mat) {
   }
   {
     const ed = c.edificable;
-    const lin = new T.LineLoop(new T.BufferGeometry().setFromPoints(ed.map(p => L2T(p, 0.06))), mat.retranqueo);
+    const lin = new T.LineLoop(new T.BufferGeometry().setFromPoints(ed.map(p => L2T(p, 0.06 + Math.max(0, h(p))))), mat.retranqueo);
     lin.computeLineDistances();
     capas.cotas.add(lin);
     // las alturas, en la esquina que se ve desde la calle
@@ -598,7 +664,8 @@ function levantar(s, vol, mat) {
   for (const x of fuera.mallas({ sombra: false })) raiz.add(x);
   for (const x of deCalle.mallas({ sombra: false })) calle.add(x);
   for (const x of valla.mallas()) capas.valla.add(x);
-  return { raiz, capas, calle, vecinos, arboles: arboles.length, arbolesFoto: deFoto.length };
+  return { raiz, capas, calle, vecinos, arboles: arboles.length, arbolesFoto: deFoto.length,
+    relieve: !!relieve, minY: relieve ? relieve.min : null };
 }
 
 // ══════════════════ LA VISTA ══════════════════
@@ -688,7 +755,8 @@ export function crearVista3d(o) {
 
   /** Lo que cambia la escena: si es lo mismo que la última vez, no se levanta otra vez. */
   function claveDe(s) {
-    return JSON.stringify([s.plano, s.parcela, s.energia?.solar, s.calidades?.montacoches, s.calidades?.unidadExterior, s.normativa]);
+    return JSON.stringify([s.plano, s.parcela, s.energia?.solar, s.calidades?.montacoches, s.calidades?.unidadExterior, s.normativa,
+      terrenoPuesto()?.firma || null]);
   }
 
   function construir() {
@@ -716,7 +784,7 @@ export function crearVista3d(o) {
     const centro = L2T(vol.c.esquinas.reduce((t, e) => [t[0] + e[0] / 4, t[1] + e[1] / 4], [0, 0]), 0);
     sol.target.position.copy(centro);
     Object.assign(contenedor.dataset, {
-      huecos: vol.huecos.length, cancelas: vol.accesos.cancelas.length, cumbrera: vol.tejado.cumbrera,
+      huecos: vol.huecos.length, cancelas: vol.accesos.cancelas.length, cumbrera: vol.tejado.cumbrera, relieve: obra.relieve ? '1' : '0',
       puerta: puertaDe(vol.huecos)?.f ?? '', vecinos: obra.vecinos, arboles: obra.arboles, arbolesFoto: obra.arbolesFoto, listo: '1',
     });
     ponerSol();
@@ -782,7 +850,9 @@ export function crearVista3d(o) {
       tex.colorSpace = T.SRGBColorSpace;
       tex.anisotropy = 8;
       tex.needsUpdate = true;
-      const vs = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(p => L2T(vol.g.aLocal(p), -0.008));
+      // con relieve, la foto va por debajo de lo más bajo de la parcela, que no la tape
+      const yFoto = obra?.minY != null ? Math.min(-0.008, obra.minY - 0.05) : -0.008;
+      const vs = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(p => L2T(vol.g.aLocal(p), yFoto));
       const geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.Float32BufferAttribute([vs[0], vs[1], vs[2], vs[0], vs[2], vs[3]].flatMap(v => [v.x, v.y, v.z]), 3));
       geo.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2));

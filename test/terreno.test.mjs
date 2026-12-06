@@ -65,6 +65,17 @@ ok('la caché no se equivoca de casa', T.tierras(s0).excavar === t0.excavar && T
 const ep = enParcela(s0);
 const enLocal = curvasEnLocal(T, ep.g);
 ok('las curvas pasan a coordenadas locales', enLocal.length === T.curvas.length && enLocal[0].lineas[0][0].length === 2);
+// ── la altura para el 3D ──
+const { alturaRelativa } = await import('../assets/js/casa/terreno.js');
+const alt = alturaRelativa(s0, T);
+const ep0 = enParcela(s0);
+const centroCasa = ep0.c.esquinas.reduce((t, e) => [t[0] + e[0] / 4, t[1] + e[1] / 4], [0, 0]);
+ok('en la plataforma de la casa, llano (y = 0)', alt(centroCasa) === 0);
+const { deUV } = await import('../assets/js/casa/volumen.js');
+const lejos = deUV(ep0.g, 1, 31);   // al fondo, a más de 1,5 m de la plataforma
+ok('lejos de la casa, el terreno de verdad sobre la plataforma', Math.abs(alt(lejos) - (T.cota(1, 31) - t0.suelo)) < 1e-9, alt(lejos).toFixed(3));
+ok('sin levantamiento, nada', alturaRelativa(s0, null) === null);
+ok('el terreno tiene firma (el 3D se rehace si cambia)', typeof T.firma === 'string' && T.firma !== crearTerreno({ ...proyectoDeLibreta(), points: proyectoDeLibreta().points.slice(1) }).firma);
 ponerTerreno(null);
 
 console.log(fails ? `\n${fails} fallos` : '\ntodo bien');
