@@ -57,17 +57,23 @@ ok('demasiado al fondo, tampoco', !lejos.cabe && lejos.lindes.fondo < 3, String(
 
 // ── el tejado ──
 const t = tejadoSolar(s, c);
-ok('con la cumbrera a lo ancho, el faldón mira al SSO, 30° al oeste', t.cumbrera === 'corta' && cerca(t.desdeSur, 30, 0.1), `${t.cumbrera} ${t.desdeSur}`);
-ok('a lo largo miraría al ESE, 60° al este', cerca(t.larga.desdeSur, -60, 0.1), String(t.larga.desdeSur));
-ok('y cuánto sube cada uno', cerca(t.subida, 6.7, 0.1) && cerca(t.larga.subida, 3.2, 0.1), `${t.subida} / ${t.larga.subida}`);
-const forzada = tejadoSolar({ ...s, parcela: { ...s.parcela, cumbrera: 'larga' } }, c);
-ok('se puede forzar la cumbrera', forzada.cumbrera === 'larga' && !forzada.auto);
+ok('a lo ancho, el faldón miraría al SSO, 30° al oeste', t.corta.rumbo === 'SSO' && cerca(t.corta.desdeSur, 30, 0.1), String(t.corta.desdeSur));
+ok('a lo largo, al ESE, 60° al este', cerca(t.larga.desdeSur, -60, 0.1), String(t.larga.desdeSur));
+ok('y cuánto sube cada uno', cerca(t.corta.subida, 6.7, 0.1) && cerca(t.larga.subida, 3.2, 0.1), `${t.corta.subida} / ${t.larga.subida}`);
+ok('sola, elige a lo largo: a lo ancho subiría 6,7 m', t.cumbrera === 'larga' && t.auto && t.motivo === 'subida', `${t.cumbrera} ${t.motivo}`);
+const corto = { ...s, energia: { ...s.energia, solar: { ...s.energia.solar, faldon: 0.3 } } };
+const tc = tejadoSolar(corto, c);
+ok('con un faldón corto que cabe, elige el que mira al sur', tc.cumbrera === 'corta' && tc.subida <= 4 && tc.motivo === 'sur', `${tc.cumbrera} ${tc.subida}`);
+const forzada = tejadoSolar({ ...s, parcela: { ...s.parcela, cumbrera: 'corta' } }, c);
+ok('se puede forzar la cumbrera', forzada.cumbrera === 'corta' && !forzada.auto && forzada.motivo === 'sur');
 ok('desde el sur: + al oeste', desdeSur(210) === 30 && desdeSur(150) === -30);
 
 // ── con el presupuesto y la energía ──
 const f = faldon(s);
-ok('el faldón con la cumbrera a lo ancho: 9,3 m de largo', cerca(f.largo, 9.3, 0.01) && cerca(f.fondo, 11.52, 0.01), `${f.largo} × ${f.fondo}`);
-ok('la teja solar mira a donde dice la parcela', orientacionSolar(s) === 30);
+ok('el faldón con la cumbrera a lo largo: 19,4 × 5,46 m', cerca(f.largo, 19.4, 0.01) && cerca(f.fondo, 5.46, 0.01), `${f.largo} × ${f.fondo}`);
+const fa = faldon({ ...s, parcela: { ...s.parcela, cumbrera: 'corta' } });
+ok('y a lo ancho: 9,3 × 11,52 m', cerca(fa.largo, 9.3, 0.01) && cerca(fa.fondo, 11.52, 0.01), `${fa.largo} × ${fa.fondo}`);
+ok('la teja solar mira a donde dice la parcela', orientacionSolar(s) === -60, String(orientacionSolar(s)));
 const aMano = conParcela(); aMano.parcela.orientarTejado = false; aMano.energia.solar.orientacion = 12;
 ok('o a donde digas tú en Energía', orientacionSolar(aMano) === 12);
 ok('sin parcela, la de Energía', orientacionSolar(estadoInicial()) === estadoInicial().energia.solar.orientacion);
@@ -97,6 +103,9 @@ ok('el recibidor del plano de partida da a un lateral: avisa', frase('puerta').n
 const alFrente = { ...recibidor, x: 15.2, w: 2.4 };
 ok('un recibidor en el testero de la calle sí mira a la calle', fachadasDe(alFrente, c).some(fa => fa.delante === 'calle'));
 ok('la sombra y las horas de sol, en frases', frase('sombra') && frase('horas').texto.includes('SSO'));
+const conProd = conclusionesParcela(s, g, c, t, { produccion: { larga: 1493, corta: 1573 } });
+const otra = conProd.find(x => x.id === 'tejado-otra').texto;
+ok('dice cuánto se pierde por no mirar al sur, y por qué', otra.includes('5 % menos') && otra.includes('6,7 m') && otra.includes('dientes de sierra'), otra);
 
 // ── guardar ──
 ok('la parcela no viene de partida', !('parcela' in estadoInicial()));

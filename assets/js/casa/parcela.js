@@ -212,13 +212,17 @@ export function fachadasDe(e, c, muro = 0.3, tol = 0.25) {
   return out;
 }
 
+// Lo que puede subir, como mucho, un faldón de un solo tramo sobre una casa de
+// dos plantas y 6,50 m: más es otra planta de tejado. Por encima, mejor partirlo.
+export const SUBIDA_MAX = 4;
+
 /**
  * El tejado y la teja solar. La cumbrera va a lo largo de la casa (los faldones
  * miran a las fachadas de abajo y de arriba) o a lo ancho (miran a los testeros).
- * De cada opción vale el faldón que mira más al sur; con 'auto', la opción que
- * mira más al sur de las dos. `subida`: lo que sube el faldón de la teja solar
- * desde el alero hasta la cumbrera, con la inclinación y la parte del fondo que
- * cubre (ajustes de Energía).
+ * De cada opción vale el faldón que mira más al sur. `subida`: lo que sube ese
+ * faldón desde el alero hasta la cumbrera, con la inclinación y la parte del fondo
+ * que cubre (ajustes de Energía). Con 'auto', la que mira más al sur de las que no
+ * suben más de SUBIDA_MAX; si ninguna cabe, la que menos sube.
  */
 export function tejadoSolar(s, c) {
   const P = parcelaDe(s);
@@ -233,9 +237,15 @@ export function tejadoSolar(s, c) {
       desdeSur: r1(desdeSur(f.acimut)), subida: r1(fondo * Math.tan(incl)) };
   };
   const larga = opcion(true), corta = opcion(false);
-  const elegida = P.cumbrera === 'larga' ? larga : P.cumbrera === 'corta' ? corta
-    : Math.abs(corta.desdeSur) < Math.abs(larga.desdeSur) ? corta : larga;
-  return { ...elegida, larga, corta, auto: P.cumbrera !== 'larga' && P.cumbrera !== 'corta' };
+  const alSur = (a, b) => (Math.abs(a.desdeSur) <= Math.abs(b.desdeSur) ? a : b);
+  const caben = [larga, corta].filter(x => x.subida <= SUBIDA_MAX);
+  const mejor = caben.length === 2 ? alSur(larga, corta) : caben.length === 1 ? caben[0]
+    : larga.subida <= corta.subida ? larga : corta;
+  const auto = P.cumbrera !== 'larga' && P.cumbrera !== 'corta';
+  const elegida = P.cumbrera === 'larga' ? larga : P.cumbrera === 'corta' ? corta : mejor;
+  // Por qué, si eligió sola y no es la que mira más al sur: porque la otra sube demasiado.
+  const motivo = auto && elegida !== alSur(larga, corta) ? 'subida' : 'sur';
+  return { ...elegida, larga, corta, auto, motivo };
 }
 
 // ══════════════════ EL SOL ══════════════════
@@ -337,8 +347,12 @@ const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'ag
 const f1 = v => r1(v).toString().replace('.', ',');
 const ladoTxt = { calle: 'la calle', fondo: 'el fondo', izquierda: 'el lindero izquierdo', derecha: 'el lindero derecho' };
 
-/** Lo que dice la parcela, en frases: {nivel: 'ok' | 'info' | 'aviso', texto}. */
-export function conclusionesParcela(s, g, c, t, { anio = 2027, recibidor = null } = {}) {
+/**
+ * Lo que dice la parcela, en frases: {nivel: 'ok' | 'info' | 'aviso', texto, id}.
+ * `produccion`: kWh por kWp al año de cada opción de cumbrera ({larga, corta}), si
+ * se sabe (la calcula Energía), para decir cuánto se pierde con la que no mira al sur.
+ */
+export function conclusionesParcela(s, g, c, t, { anio = 2027, recibidor = null, produccion = null } = {}) {
   const out = [];
   const add = (nivel, texto, id) => out.push({ nivel, texto, id });
   const n = normativaDe(s);
@@ -358,9 +372,19 @@ export function conclusionesParcela(s, g, c, t, { anio = 2027, recibidor = null 
       : `El recibidor da ${fs.length ? `a la fachada del ${rumboLargo(fs[0].acimut)}, hacia ${ladoTxt[fs[0].delante]}` : 'al interior'}, no a la calle. Para que la puerta mire a la calle, el recibidor tiene que ir en la fachada que da a ella.`, 'puerta');
   }
 
-  add('info', `Tejado: con la cumbrera ${t.cumbrera === 'larga' ? 'a lo largo de la casa' : 'a lo ancho de la casa'}, el faldón de la teja solar mira al ${rumboLargo(t.acimut)}, ${Math.abs(Math.round(t.desdeSur))}° ${t.desdeSur >= 0 ? 'al oeste' : 'al este'} del sur, y sube ${f1(t.subida)} m del alero a la cumbrera.`, 'tejado');
+  const cumb = x => (x.cumbrera === 'larga' ? 'a lo largo de la casa' : 'a lo ancho de la casa');
+  const hacia = x => `${rumboLargo(x.acimut)}, ${Math.abs(Math.round(x.desdeSur))}° ${x.desdeSur >= 0 ? 'al oeste' : 'al este'} del sur`;
+  add(t.subida > SUBIDA_MAX ? 'aviso' : 'info', `Tejado: con la cumbrera ${cumb(t)}, el faldón de la teja solar mira al ${hacia(t)}, y sube ${f1(t.subida)} m del alero a la cumbrera${t.subida > SUBIDA_MAX ? ': demasiado para una casa de dos plantas; habría que partirlo en varios faldones' : ''}.`, 'tejado');
   const otra = t.cumbrera === 'larga' ? t.corta : t.larga;
-  add('info', `La otra opción (cumbrera ${otra.cumbrera === 'larga' ? 'a lo largo' : 'a lo ancho'}) mira al ${rumboLargo(otra.acimut)} (${Math.abs(Math.round(otra.desdeSur))}° del sur) y sube ${f1(otra.subida)} m. Si el faldón sube demasiado para la altura de ${f1(n.altura)} m, se parte en varios faldones más cortos que miran igual.`, 'tejado-otra');
+  const pierde = produccion?.[t.cumbrera] && produccion?.[otra.cumbrera]
+    ? Math.round((1 - produccion[t.cumbrera] / produccion[otra.cumbrera]) * 100) : null;
+  const texto = t.motivo === 'subida'
+    ? `Con la cumbrera ${cumb(otra)}, el faldón miraría mejor (al ${hacia(otra)}), pero subiría ${f1(otra.subida)} m.`
+      + (pierde !== null && pierde > 0 ? ` Así se produce un ${pierde} % menos y el tejado es normal.` : '')
+      + ' Un tejado en dientes de sierra, con varios faldones cortos mirando como ese, junta las dos cosas.'
+    : `Con la cumbrera ${cumb(otra)}, el faldón miraría al ${hacia(otra)} y subiría ${f1(otra.subida)} m`
+      + (pierde !== null && pierde < 0 ? `: produciría un ${-pierde} % menos.` : '.');
+  add('info', texto, 'tejado-otra');
 
   const invierno = solA(anio, 12, 21, 13, g.lat, g.lon), verano = solA(anio, 6, 21, 14, g.lat, g.lon);
   const somb = sombra(c.esquinas, n.altura, invierno);

@@ -7,6 +7,7 @@
 import { esc } from '../util.js';
 import { enParcela, fmtN } from './calculo.js';
 import { parcelaDe, normativaDe, solA, sombra, conclusionesParcela, rumboLargo, MES, LUGAR } from './parcela.js';
+import { sol as produccionSolar } from './energia.js';
 
 const MARGEN = 4;  // m de aire alrededor de la parcela
 const n1 = v => fmtN(v, Math.abs(v % 1) > 0.05 ? 1 : 0);
@@ -115,7 +116,11 @@ export function crearVistaParcela({ svg, panel, estado, cambiar }) {
     const P = parcelaDe(s);
     const n = normativaDe(s);
     const salon = c.fachadas[3];
-    const conc = conclusionesParcela(s, g, c, t, { anio: ANIO, recibidor: recibidorDe(s) });
+    // Lo que produce cada opción de cumbrera, con los ajustes del tejado de Energía.
+    const so = s.energia.solar;
+    const kwp = x => produccionSolar({ inclinacion: so.inclinacion, orientacion: x.desdeSur, perdidas: so.perdidas, sombras: so.sombras }).anual;
+    const conc = conclusionesParcela(s, g, c, t, { anio: ANIO, recibidor: recibidorDe(s),
+      produccion: { larga: kwp(t.larga), corta: kwp(t.corta) } });
     const sl = solA(ANIO, sol.mes, 21, sol.hora, g.lat, g.lon);
     const hora = h => `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
     const ICO = { ok: '✓', aviso: '!', info: 'i' };

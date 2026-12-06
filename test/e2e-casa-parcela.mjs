@@ -44,7 +44,8 @@ ok('dibuja la parcela', await p.$('#plano-svg .p-parcela') !== null && await p.$
 ok('la casa cabe', (await p.getAttribute('#plano-svg', 'data-cabe')) === 'true');
 const fachadas = await p.$$eval('#plano-svg .p-fachada', n => n.map(x => x.textContent));
 ok('cuatro fachadas con su orientación', fachadas.length === 4 && fachadas.includes('SSO') && fachadas.includes('ESE'), fachadas.join(' '));
-ok('la del tejado solar, marcada', (await p.textContent('#plano-svg .p-fachada.solar')) === 'SSO');
+ok('la del tejado solar, marcada: ESE, porque al SSO el faldón subiría demasiado', (await p.textContent('#plano-svg .p-fachada.solar')) === 'ESE');
+ok('y dice cuánto se pierde', /\d+ % menos/.test(await p.textContent('[data-conc="tejado-otra"]')), await p.textContent('[data-conc="tejado-otra"]'));
 ok('dice dónde está la calle', (await p.textContent('[data-conc="calle"]')).includes('nor-noreste'));
 ok('avisa de que la puerta no da a la calle', await p.$eval('[data-conc="puerta"]', li => li.classList.contains('aviso')));
 ok('dibuja la sombra de la casa', await p.$('#plano-svg .p-sombra') !== null);
@@ -84,10 +85,11 @@ await p.screenshot({ path: `${OUT}/casa-plano-norte.png` });
 // energía: la teja solar mira a donde dice la parcela
 await p.click('[data-view="energia"]');
 await p.click('#energia [data-sec="tejado"] > summary');
-ok('Energía orienta la teja con la parcela', (await p.textContent('[data-verify="orientacion-parcela"]')).includes('30° al oeste'));
+ok('Energía orienta la teja con la parcela', (await p.textContent('[data-verify="orientacion-parcela"]')).includes('60° al este'),
+  await p.textContent('[data-verify="orientacion-parcela"]'));
 await p.click('[data-orient] [data-v="mano"]');
 await p.waitForTimeout(100);
-ok('a mano, vuelve el número', (await p.inputValue('[data-e="solar.orientacion"]')) === '30');
+ok('a mano, vuelve el número', (await p.inputValue('[data-e="solar.orientacion"]')) === '-60');
 
 // todo sigue ahí al recargar
 await p.waitForTimeout(600);
