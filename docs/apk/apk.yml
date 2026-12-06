@@ -1,0 +1,105 @@
+name: APK
+
+# Vive en el repositorio PRIVADO navata-perfil (.github/workflows/apk.yml).
+#
+# Construye el APK de Navata con el código público de alvar0suarez/navata, lo
+# firma con la clave fija que guarda este repositorio (clave/) y lo publica en la
+# Release de etiqueta fija «app-latest». La app lee esa Release con tu token y se
+# instala encima. Tus datos (perfil/) no disparan nada.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['apk/**', '.github/workflows/apk.yml']
+  schedule:
+    # Red de seguridad: cada 6 h mira si navata ha cambiado.
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: false
+
+jobs:
+  mirar:
+    name: ¿Ha cambiado navata?
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.mirar.outputs.sha }}
+      construir: ${{ steps.mirar.outputs.construir }}
+    steps:
+      - id: mirar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          SHA=$(git ls-remote https://github.com/alvar0suarez/navata HEAD | cut -f1)
+          ANTES=$(gh release view app-latest --json body -q .body 2>/dev/null | sed -n 's/^Commit: //p' || true)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "$SHA" = "$ANTES" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "construir=no" >> "$GITHUB_OUTPUT"
+            echo "Sin cambios desde $ANTES."
+          else
+            echo "construir=si" >> "$GITHUB_OUTPUT"
+          fi
+
+  apk:
+    name: Construir, firmar y publicar
+    needs: mirar
+    if: needs.mirar.outputs.construir == 'si'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: alvar0suarez/navata
+          ref: ${{ needs.mirar.outputs.sha }}
+          path: navata
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Construir
+        working-directory: navata
+        run: |
+          npm install --no-audit --no-fund
+          node scripts/www.mjs
+          npx cap sync android
+          cd android
+          chmod +x ./gradlew
+          for intento in 1 2 3; do
+            ./gradlew assembleRelease \
+              -PappVersionCode=${{ github.run_number }} \
+              -PclaveRuta="$GITHUB_WORKSPACE/clave/navata.jks" \
+              -PclaveContrasena="$(cat "$GITHUB_WORKSPACE/clave/contrasena.txt")" && exit 0
+            echo "Intento $intento fallido; espero $((intento * 30)) s."
+            sleep $((intento * 30))
+          done
+          exit 1
+      - name: Comprobar que va firmado con la clave fija
+        run: |
+          APK=$(find navata/android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          bash navata/scripts/huella.sh "$APK" clave/navata.jks "$(cat clave/contrasena.txt)"
+          mv "$APK" navata.apk
+      - name: Publicar en la Release de etiqueta fija
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-latest
+          name: Navata build ${{ github.run_number }}
+          # ESTA LÍNEA es lo que lee la app para saber si hay versión nueva.
+          body: |
+            versionCode=${{ github.run_number }}
+
+            Instala encima del que tengas: no hace falta desinstalar y no se pierde nada.
+
+            Commit: ${{ needs.mirar.outputs.sha }}
+          files: navata.apk
+          fail_on_unmatched_files: true

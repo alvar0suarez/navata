@@ -1,4 +1,6 @@
 // Utilidades generales
+import { enApk, guardarEnApk } from './nativo.js';
+
 export const $  = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -22,6 +24,7 @@ export const fmtM = (v, d = 2) => v.toFixed(d).replace('.', ',');
 
 export function toast(msg, ms = 2200) {
   const t = $('#toast');
+  if (!t) return;
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(t._t);
@@ -29,6 +32,11 @@ export function toast(msg, ms = 2200) {
 }
 
 export function download(filename, content, mime = 'text/plain') {
+  // En el APK no hay descargas de blobs: va por el «Guardar como» del sistema.
+  if (enApk()) {
+    guardarEnApk(filename, content, mime).then(ok => toast(ok ? `Guardado: ${filename}` : 'No se ha guardado'));
+    return;
+  }
   const blob = content instanceof Blob ? content : new Blob([content], { type: mime + ';charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

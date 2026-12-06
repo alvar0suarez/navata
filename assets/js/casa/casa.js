@@ -4,8 +4,12 @@
 import { $, $$, toast, download, debounce, esc, today, uid } from '../util.js';
 import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './modelo.js';
 import { presupuesto, comprobaciones, costeCalidad, areaEstancia, fmtEur, fmtN } from './calculo.js';
-import { cargar, guardar, estadoInicial, aJSON, deJSON } from './estado.js';
+import { cargar, guardar, estadoInicial, aJSON, deJSON, mezclar } from './estado.js';
 import { crearPlano } from './plano.js';
+import { enApk } from '../nativo.js';
+import { vigilarApk, comprobarApk } from '../actualizacion.js';
+import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
+  topografia, olvidarBases, canon, REPO_POR_DEFECTO } from '../perfil.js';
 
 let s = cargar();
 let r = presupuesto(s);
@@ -38,6 +42,87 @@ function recalcular() {
   $('#save-state').classList.add('busy');
   guardarLuego();
   cabecera();
+  sincronizarLuego();
+}
+
+// ══════════════════ TUS DATOS EN GITHUB ══════════════════
+// Se suben solos poco después de cada cambio, y se traen al abrir y al volver.
+const sinEscenario = o => { const { escenario, ...resto } = o; return resto; };
+const casaLocal = {
+  origen: enApk() ? 'el móvil' : 'la web',
+  // Un proyecto sin tocar no tiene nada que defender: en un móvil nuevo se trae
+  // lo de GitHub entero, en vez de fundirlo con los valores de partida.
+  leer: () => canon(sinEscenario(s)) === canon(sinEscenario(estadoInicial())) ? undefined : s,
+  escribir: valor => {
+    s = mezclar(valor);
+    seleccion = null;
+    guardar(s);
+    r = presupuesto(s);
+    pintar();
+  },
+};
+let sincronizando = false;
+let otraVez = false;
+const sincronizarLuego = debounce(() => sincronizar(), 20000);
+
+async function sincronizar(manual = false) {
+  let cfg = configPerfil();
+  if (!conectado(cfg)) return;
+  if (!navigator.onLine) { if (manual) toast('Sin conexión: se sincronizará al volver'); return; }
+  if (sincronizando) { otraVez = true; return; }
+  sincronizando = true;
+  pintarEstadoSync('Sincronizando…');
+  try {
+    const casa = await sincronizarFichero(cfg, 'casa', casaLocal);
+    const topo = await sincronizarFichero(cfg, 'topografia', topografia);
+    cfg = { ...configPerfil(), ultima: new Date().toISOString(), error: null };
+    guardarPerfil(cfg);
+    if (casa.conflictos + topo.conflictos) toast('Había cambios en los dos lados: gana este teléfono y lo otro queda guardado en GitHub', 4000);
+    else if (casa.traido) toast('Traído de GitHub');
+    else if (manual) toast('Sincronizado');
+  } catch (e) {
+    guardarPerfil({ ...configPerfil(), error: e.message || 'No se pudo sincronizar' });
+    if (manual) toast(e.message || 'No se pudo sincronizar', 3500);
+  } finally {
+    sincronizando = false;
+    pintarEstadoSync();
+    if (otraVez) { otraVez = false; sincronizarLuego(); }
+  }
+}
+
+function textoEstadoSync() {
+  const c = configPerfil();
+  if (!conectado(c)) return 'sin conectar';
+  if (c.error) return 'error';
+  if (!c.ultima) return 'pendiente';
+  const min = Math.round((Date.now() - new Date(c.ultima)) / 60000);
+  return min < 1 ? 'al día' : min < 60 ? `hace ${min} min` : `hace ${Math.round(min / 60)} h`;
+}
+function pintarEstadoSync(texto) {
+  const b = $('#sync-estado');
+  if (b) b.textContent = texto || textoEstadoSync();
+  const err = $('#sync-error');
+  if (err) err.textContent = configPerfil().error || '';
+}
+
+function syncHTML() {
+  const c = configPerfil();
+  if (conectado(c)) return `<div class="card">
+      <div class="card-head"><h2>Tus datos en GitHub</h2><span class="badge" id="sync-estado">${textoEstadoSync()}</span></div>
+      <p class="hint">Se suben solos a <b>${esc(c.repo)}</b> poco después de cada cambio, y se traen al abrir. Van la casa y la
+        topografía (sin las fotos). Con el mismo token, el APK se actualiza solo.</p>
+      <p class="hint" id="sync-error" style="color:var(--warn)">${esc(c.error || '')}</p>
+      <div class="btn-row"><button class="primary" id="sync-ya">Sincronizar ahora</button>
+        <button class="ghost" id="sync-salir">Desconectar</button></div>
+    </div>`;
+  return `<div class="card">
+      <div class="card-head"><h2>Tus datos en GitHub</h2><span class="badge" id="sync-estado">sin conectar</span></div>
+      <p class="hint">Para tenerlos en cualquier móvil y que Claude pueda leerlos y trabajar con ellos: un repositorio
+        <b>privado</b> tuyo y un token que solo pueda escribir en él. El token se queda en este dispositivo.</p>
+      <label>Repositorio<input type="text" id="sync-repo" value="${esc(c.repo || REPO_POR_DEFECTO)}" autocapitalize="off" spellcheck="false"></label>
+      <label style="margin-top:8px">Token<input type="password" id="sync-token" placeholder="github_pat_…" autocomplete="off" spellcheck="false"></label>
+      <div class="btn-row" style="margin-top:8px"><button class="primary" id="sync-conectar">Conectar</button></div>
+    </div>`;
 }
 
 function cabecera() {
@@ -114,6 +199,8 @@ function pintarResumen() {
         || '<p class="hint">Todo hecho.</p>'}
     </div>
 
+    ${syncHTML()}
+
     <div class="card">
       <h2>Copia de seguridad</h2>
       <p class="hint">El proyecto se guarda solo en este teléfono, como las cotas del terreno. Guarda una copia de vez en cuando.</p>
@@ -126,6 +213,26 @@ function pintarResumen() {
 }
 
 $('#resumen').addEventListener('click', ev => {
+  if (ev.target.id === 'sync-conectar') {
+    const repo = $('#sync-repo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '');
+    const token = $('#sync-token').value.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { toast('El repositorio va como usuario/nombre'); return; }
+    if (!token) { toast('Pega el token'); return; }
+    const antes = configPerfil();
+    if (antes.repo !== repo) olvidarBases();
+    guardarPerfil({ ...antes, repo, token, error: null });
+    pintarResumen();
+    sincronizar(true);
+    comprobarApk();
+    return;
+  }
+  if (ev.target.id === 'sync-ya') { sincronizar(true); return; }
+  if (ev.target.id === 'sync-salir') {
+    if (!confirm('¿Desconectar? Tus datos siguen aquí y en GitHub; solo se deja de sincronizar.')) return;
+    guardarPerfil({ ...configPerfil(), token: '', error: null });
+    pintarResumen();
+    return;
+  }
   if (ev.target.id === 'exportar') {
     download(`casa-navata-${today()}.json`, aJSON(s), 'application/json');
   } else if (ev.target.id === 'reiniciar') {
@@ -550,7 +657,9 @@ window.addEventListener('resize', debounce(() => { if (vista === 'plano') plano.
 
 // ══════════════════ VERSIÓN NUEVA ══════════════════
 // Igual que la app de topografía: la versión nueva espera hasta que aceptas.
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// En el APK no hay service worker: la app ya está entera en el teléfono, y uno
+// serviría la versión de antes después de cada actualización.
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !enApk()) {
   let recargando = false;
   const avisar = w => {
     $('#nueva-version').hidden = false;
@@ -571,5 +680,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     location.reload();
   });
 }
+
+// En el APK se abre donde lo dejaste (ver index.html).
+try { localStorage.setItem('navata.pagina', 'casa'); sessionStorage.setItem('navata.abierta', '1'); } catch { /* nada */ }
+vigilarApk();
+setTimeout(() => sincronizar(), 1200);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') sincronizar();
+  else if (configPerfil().token) sincronizar();
+});
 
 pintar();

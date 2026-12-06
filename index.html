@@ -9,6 +9,16 @@
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="stylesheet" href="assets/css/app.css">
+<script>
+  // En el APK se abre donde lo dejaste: la casa, salvo que vinieras de aquí.
+  try {
+    var apk = window.NavataNative || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    if (apk && !sessionStorage.getItem('navata.abierta')) {
+      sessionStorage.setItem('navata.abierta', '1');
+      if (localStorage.getItem('navata.pagina') !== 'topografia') location.replace('casa.html');
+    }
+  } catch (e) {}
+</script>
 </head>
 <body>
 

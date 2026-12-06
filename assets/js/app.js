@@ -15,6 +15,9 @@ import { ingest, startCompass, stopCompass, trueToLocal } from './photos.js';
 import * as EX from './exporters.js';
 import { GUIDE_HTML } from './guide.js';
 import { initQuick, openQuick, quickRender, openQuickCfg } from './quickmode.js';
+import { enApk } from './nativo.js';
+import { vigilarApk } from './actualizacion.js';
+import { config as configPerfil, conectado, sincronizarFichero, topografia } from './perfil.js';
 
 /* ═══════════════════ estado de interfaz ═══════════════════ */
 
@@ -1234,7 +1237,7 @@ renderPhotos();
    dos. Aquí se detecta, se avisa y se aplica cuando el usuario lo acepta. */
 
 // Debe coincidir con VERSION en sw.js
-const APP_VERSION = '2026.12.06-1';
+const APP_VERSION = '2026.12.06-2';
 
 let swReg = null;
 let recargando = false;
@@ -1260,7 +1263,9 @@ async function buscarActualizacion(avisarSiNoHay = false) {
   }
 }
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// En el APK no hay service worker: la app va entera dentro y uno serviría la
+// versión de antes después de cada actualización. Ahí actualiza actualizacion.js.
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !enApk()) {
   // La ruta se resuelve contra el documento, así funciona igual en la raíz del
   // dominio que bajo un subdirectorio de GitHub Pages.
   navigator.serviceWorker.register(new URL('sw.js', document.baseURI))
@@ -1291,6 +1296,20 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     if (document.visibilityState === 'visible') buscarActualizacion(false);
   });
 }
+
+vigilarApk();
+
+// En el APK se abre donde lo dejaste (ver index.html).
+try { localStorage.setItem('navata.pagina', 'topografia'); } catch { /* nada */ }
+
+// La topografía va a tu repositorio privado al salir de la app, si lo has
+// conectado desde la casa. Solo se sube: traer lo de otro móvil lo hace la casa,
+// que puede hacerlo sin pisar lo que esta pantalla tiene abierto.
+document.addEventListener('visibilitychange', () => {
+  const cfg = configPerfil();
+  if (document.visibilityState === 'hidden' && conectado(cfg) && navigator.onLine)
+    sincronizarFichero(cfg, 'topografia', topografia, { soloSubir: true }).catch(() => {});
+});
 
 $('#d-version').textContent = APP_VERSION;
 $('#d-check-update').addEventListener('click', () => {
