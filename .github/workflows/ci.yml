@@ -1,0 +1,68 @@
+name: CI
+
+# En cada PR: las pruebas, el navegador y que el APK compila. El APK que se
+# instala lo construye y lo firma el repositorio privado navata-perfil
+# (docs/apk); aquí solo se comprueba que el código nativo pasa por el
+# compilador ANTES de mergear: en una app que se instala encima de sí misma,
+# mergear un APK roto es quedarse sin camino de vuelta.
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pruebas:
+    name: Pruebas y navegador
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Pruebas
+        run: npm test
+      - name: Navegador
+        run: npx playwright install --with-deps chromium
+      - name: Pruebas de navegador
+        run: npm run test:e2e
+      - name: Guardar las capturas si algo falla
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: test/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  nativo:
+    name: El APK compila
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      # Sin `packages`, la acción instala «tools», que ya no existe en los runners.
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      # La caché de Gradle evita bajar el toolchain entero en cada ejecución (y
+      # los 429 de Maven Central que trae eso).
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/www.mjs && npx cap sync android
+      - name: Compilar
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          for intento in 1 2 3; do
+            ./gradlew assembleDebug && exit 0
+            echo "Intento $intento fallido; espero $((intento * 30)) s."
+            sleep $((intento * 30))
+          done
+          exit 1

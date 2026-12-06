@@ -35,6 +35,21 @@ Las cifras de partida y las fórmulas son las de la hoja de cálculo del proyect
 comprueba que la app da los mismos totales. El modelo está en `assets/js/casa/modelo.js` y el cálculo,
 sin pantalla, en `assets/js/casa/calculo.js`.
 
+## La app en el móvil (APK) y tus datos en GitHub
+
+Además de abrirse en el navegador, Navata se instala como **APK** que se actualiza
+encima de sí mismo: al abrirlo mira si hay una versión nueva y, si la hay, lo dice con
+un aviso arriba y la descarga sola. Abre donde lo dejaste (la casa o la topografía).
+Exportar va por el «Guardar como» del sistema, porque el WebView de Android no descarga
+blobs.
+
+Desde **Casa ▸ Resumen ▸ Tus datos en GitHub** se conecta un repositorio **privado**
+tuyo (`navata-perfil`) con un token que solo puede escribir en él. Los datos de la casa
+y la topografía (sin las fotos) se suben solos poco después de cada cambio y se traen al
+abrir, fundiendo a tres bandas: lo que cambió en un solo lado gana; si cambió en los
+dos, gana el teléfono y lo de GitHub queda guardado en `perfil/conflictos/`. El mismo
+token sirve para que el APK se actualice. Cómo se construye y se firma: `docs/apk/`.
+
 ## Qué hace
 
 | | |

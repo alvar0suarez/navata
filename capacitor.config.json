@@ -1,0 +1,8 @@
+{
+  "appId": "com.alvarosuarez.navata",
+  "appName": "Navata",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

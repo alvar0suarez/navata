@@ -150,6 +150,7 @@ select{background:var(--bg);border:1px solid var(--line);color:var(--txt);
 <script type="module">
 import { buildSurface, contours, hypsoColor, hillshade, polyArea, sampleSurface }
   from './assets/js/geom.js';
+import { download } from './assets/js/util.js';
 
 /* ── datos de la libreta ─────────────────────────────────────────────────
    x: desde el linde derecho → 2,10 m; +4 m; +5,3 m; y el linde izquierdo.
@@ -702,11 +703,7 @@ ${perfiles.map((p, k) => {
 </div>
 </div></body></html>`;
 
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-  a.download = 'la-navata-topografia.html';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  download('la-navata-topografia.html', html, 'text/html');
 }
 
 document.getElementById('informe').addEventListener('click', informe);
@@ -729,10 +726,7 @@ document.getElementById('descargar').addEventListener('click', () => {
       metodo: 'cuerda', alturaCuerda: 1, flechaCuerda: 0, refReading: 100, refOffset: 0,
       res: 0.2, idwPower: 2.2 },
   };
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(p, null, 1)], { type: 'application/json' }));
-  a.download = 'la-navata.json';
-  a.click();
+  download('la-navata.json', JSON.stringify(p, null, 1), 'application/json');
 });
 
 document.getElementById('selPerfil').innerHTML = LINEAS.map((l, j) =>
