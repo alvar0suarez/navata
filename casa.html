@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#12161c">
+<title>Navata · Casa</title>
+<link rel="manifest" href="casa.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/casa.css">
+</head>
+<body>
+
+<div id="app">
+
+  <header id="topbar">
+    <a class="icon-btn" href="./" title="Topografía de la parcela" aria-label="Topografía de la parcela">🗺️</a>
+    <div class="title-block">
+      <h1 id="project-name">Casa · La Navata</h1>
+      <span id="sub" class="sub"></span>
+    </div>
+    <span id="save-state" class="save-dot" title="Guardado"></span>
+  </header>
+
+  <main id="views">
+    <section class="view active" id="view-resumen"><div class="scroll" id="resumen"></div></section>
+
+    <section class="view" id="view-plano">
+      <div class="plano-wrap">
+        <div class="plano-barra">
+          <div class="chips" id="plantas"></div>
+          <button class="icon-btn small" id="ampliar" title="Ampliar el dibujo" aria-label="Ampliar el dibujo">⤢</button>
+          <button class="icon-btn small" id="girar" title="Girar el dibujo" aria-label="Girar el dibujo">⟳</button>
+        </div>
+        <div class="plano-lienzo"><svg id="plano-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+        <div class="plano-panel" id="plano-panel"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-calidades"><div class="scroll" id="calidades"></div></section>
+    <section class="view" id="view-presupuesto"><div class="scroll" id="presupuesto"></div></section>
+    <section class="view" id="view-pasos"><div class="scroll" id="pasos"></div></section>
+  </main>
+
+  <nav id="tabbar">
+    <button class="tab active" data-view="resumen"><span>🏠</span>Resumen</button>
+    <button class="tab" data-view="plano"><span>📐</span>Plano</button>
+    <button class="tab" data-view="calidades"><span>✅</span>Calidades</button>
+    <button class="tab" data-view="presupuesto"><span>💶</span>Presupuesto</button>
+    <button class="tab" data-view="pasos"><span>🗂️</span>Pasos</button>
+  </nav>
+</div>
+
+<div id="toast"></div>
+<div id="nueva-version" hidden>Hay una versión nueva <button id="actualizar" class="primary">Actualizar</button></div>
+
+<script type="module" src="assets/js/casa/casa.js"></script>
+</body>
+</html>

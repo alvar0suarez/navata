@@ -1,0 +1,575 @@
+// casa.js — la página del proyecto de la casa: resumen, plano, calidades,
+// presupuesto y pasos. Todo se recalcula al momento y se guarda en el teléfono.
+
+import { $, $$, toast, download, debounce, esc, today, uid } from '../util.js';
+import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './modelo.js';
+import { presupuesto, comprobaciones, costeCalidad, areaEstancia, fmtEur, fmtN } from './calculo.js';
+import { cargar, guardar, estadoInicial, aJSON, deJSON } from './estado.js';
+import { crearPlano } from './plano.js';
+
+let s = cargar();
+let r = presupuesto(s);
+let vista = 'resumen';
+let planta = 'baja';
+let seleccion = null;      // estancia elegida en el plano
+let abierta = null;        // partida abierta en el presupuesto
+let panelAbierto = false;  // lista de estancias desplegada
+const pasosAbiertos = new Set();
+
+const esc_ = () => s.escenario;
+const r2 = v => Math.round(v * 100) / 100;
+const copia = o => JSON.parse(JSON.stringify(o));
+const ETQ = { si: 'Sí', opcional: 'Opcional', no: 'No' };
+const ESTADOS = ['pendiente', 'marcha', 'hecho'];
+const ICONO = { pendiente: '○', marcha: '◐', hecho: '●' };
+const partida = id => PARTIDAS.find(p => p.id === id);
+const plantaActual = () => s.plano.plantas.find(p => p.id === planta);
+const estanciaElegida = () => plantaActual()?.estancias.find(e => e.id === seleccion) || null;
+const numero = v => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+
+// ── guardar y recalcular ──
+const guardarLuego = debounce(() => {
+  if (!guardar(s)) toast('No se pudo guardar en el teléfono');
+  $('#save-state').classList.remove('busy');
+}, 400);
+
+function recalcular() {
+  r = presupuesto(s);
+  $('#save-state').classList.add('busy');
+  guardarLuego();
+  cabecera();
+}
+
+function cabecera() {
+  const t = r.resumen[esc_()];
+  $('#sub').textContent = `${fmtEur(t.total)} · ${ESCENARIOS[esc_()].nombre.toLowerCase()} · ${fmtN(t.m2)} €/m²`;
+}
+
+// ── piezas comunes ──
+const fila = (k, v, id = '') => `<div class="fila"><span>${k}</span><span${id ? ` id="${id}"` : ''}>${v}</span></div>`;
+const segEscenario = () => `<div class="seg seg-esc">${ESCENARIOS.map((x, i) =>
+  `<button data-esc="${i}" class="${i === esc_() ? 'on' : ''}">${x.nombre}</button>`).join('')}</div>`;
+
+function barra(l) {
+  const pc = l.max ? l.valor / l.max * 100 : 0;
+  const cls = !l.ok ? 'mal' : pc >= 97 ? 'justa' : 'ok';
+  return `<div class="barra ${cls}">
+    <div class="barra-txt"><span>${l.titulo}${l.ok ? '' : ': te pasas'}</span>
+      <span>${fmtN(l.valor, 1)} de ${fmtN(l.max, 1)} ${l.unidad}</span></div>
+    <div class="barra-fondo"><div style="width:${Math.min(100, pc).toFixed(1)}%"></div></div>
+    ${l.detalle ? `<p class="hint">${l.detalle}</p>` : ''}</div>`;
+}
+
+// ══════════════════ RESUMEN ══════════════════
+function pintarResumen() {
+  const e = esc_();
+  const t = r.resumen[e];
+  const sup = r.sup;
+  const ch = comprobaciones(s, sup);
+  const pct = v => fmtN(v * 100, v * 100 % 1 ? 1 : 0) + ' %';
+  const filas = [
+    ['Vivienda sobre rasante', r.subtotales.vivienda[e]],
+    ['Sótano y garaje', r.subtotales.sotano[e]],
+    ['Exterior y urbanización', r.subtotales.exterior[e]],
+    [`IVA de la obra (${pct(s.supuestos.ivaObra)})`, t.iva],
+    ['Honorarios técnicos, con IVA', t.honorarios],
+    ['Estudios previos', t.estudios],
+    ['ICIO y tasas de licencia', t.licencia],
+    ['Acometidas', t.acometidas],
+    ['Obra nueva: notaría, registro y AJD', t.obraNueva],
+    ['Seguros y tasaciones', t.seguros],
+    [`Contingencia (${pct(s.supuestos.contingencia[e])})`, t.contingencia],
+  ];
+  const pendientes = PASOS.flatMap(f => f.pasos).filter(p => s.pasos[p.id]?.estado !== 'hecho').slice(0, 3);
+
+  $('#resumen').innerHTML = `
+    ${segEscenario()}
+    <div class="card hero">
+      <div class="hero-total">${fmtEur(t.total)}</div>
+      <p class="hint">Todo incluido, con IVA · ${fmtN(t.m2)} €/m² · la casa sola, ${fmtN(t.m2Casa)} €/m² sin IVA</p>
+      <div class="compara">${ESCENARIOS.map((x, i) =>
+        `<button data-esc="${i}" class="${i === e ? 'on' : ''}"><span>${x.nombre}</span><b>${fmtEur(r.resumen[i].total)}</b></button>`).join('')}</div>
+    </div>
+
+    <div class="card"><h2>Desglose</h2><div class="filas">
+      ${filas.map(([k, v]) => fila(k, fmtEur(v))).join('')}
+      ${fila('<b>Total</b>', `<b>${fmtEur(t.total)}</b>`)}
+    </div></div>
+
+    <div class="card">
+      <div class="card-head"><h2>Superficies y normativa</h2><button class="ghost mini" data-ir="plano">Ver plano</button></div>
+      <div class="filas">
+        ${fila('Útil sobre rasante', `${fmtN(sup.utilSobre, 1)} m²`)}
+        ${fila('Construida sobre rasante', `${fmtN(sup.construida)} m² · ${s.supuestos.superficiesDelPlano ? 'del plano' : 'a mano'}`)}
+        ${fila('Sótano', `${fmtN(sup.sotano)} m²`)}
+      </div>
+      ${ch.limites.map(barra).join('')}
+      ${ch.avisos.length ? `<ul class="avisos">${ch.avisos.map(a => `<li>${esc(a.texto)}</li>`).join('')}</ul>` : ''}
+      <p class="hint">Ordenanza ${esc(s.normativa.ordenanza)}: ${fmtN(s.normativa.edificabilidad, 2)} m²/m² y ${fmtN(s.normativa.ocupacion * 100)} % de ocupación sobre ${fmtN(s.supuestos.parcela)} m² de parcela.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Próximos pasos</h2><button class="ghost mini" data-ir="pasos">Todos</button></div>
+      ${pendientes.map(p => `<div class="paso-mini"><span>${ICONO[s.pasos[p.id].estado]}</span><span>${esc(p.titulo)}</span></div>`).join('')
+        || '<p class="hint">Todo hecho.</p>'}
+    </div>
+
+    <div class="card">
+      <h2>Copia de seguridad</h2>
+      <p class="hint">El proyecto se guarda solo en este teléfono, como las cotas del terreno. Guarda una copia de vez en cuando.</p>
+      <div class="btn-row">
+        <button class="primary" id="exportar">⬇ Guardar copia (.json)</button>
+        <label class="filebtn">⬆ Cargar copia<input type="file" id="importar" accept=".json,application/json" hidden></label>
+      </div>
+      <div class="btn-row"><button class="danger" id="reiniciar">Volver a los valores de partida</button></div>
+    </div>`;
+}
+
+$('#resumen').addEventListener('click', ev => {
+  if (ev.target.id === 'exportar') {
+    download(`casa-navata-${today()}.json`, aJSON(s), 'application/json');
+  } else if (ev.target.id === 'reiniciar') {
+    if (!confirm('¿Volver a los valores de partida? Se pierden tus cambios de plano, precios, calidades y pasos.')) return;
+    s = estadoInicial(); seleccion = null; recalcular(); pintar();
+    toast('Proyecto de partida');
+  }
+});
+$('#resumen').addEventListener('change', async ev => {
+  if (ev.target.id !== 'importar' || !ev.target.files[0]) return;
+  try {
+    const nuevo = deJSON(await ev.target.files[0].text());
+    if (!confirm('¿Sustituir el proyecto de este teléfono por la copia?')) return;
+    s = nuevo; seleccion = null; recalcular(); pintar();
+    toast('Copia cargada');
+  } catch (err) { toast(err.message || 'No se pudo leer la copia'); }
+  ev.target.value = '';
+});
+
+// ══════════════════ CALIDADES ══════════════════
+function pintarCalidades() {
+  const e = esc_();
+  $('#calidades').innerHTML = `
+    ${segEscenario()}
+    <div class="card fijo">
+      <div class="fila"><span>Total con lo que has marcado</span><b class="num">${fmtEur(r.resumen[e].total)}</b></div>
+      <p class="hint">«Sí» entra en el presupuesto; «No» y «Opcional», no. Al lado, lo que cuesta en obra, sin IVA.</p>
+    </div>
+    ${CALIDADES.map(c => {
+      const v = s.calidades[c.id];
+      const coste = costeCalidad(c, r, e);
+      const yo = c.recomendado !== v ? `<span class="rec">Yo: ${ETQ[c.recomendado]}</span>` : '';
+      return `<div class="cal ${v}">
+        <div class="cal-top"><span class="cal-nombre">${esc(c.nombre)}</span>
+          <span class="cal-coste">${typeof coste === 'string' ? esc(coste) : fmtEur(coste)}</span></div>
+        <div class="seg seg-cal" data-cal="${c.id}">${Object.keys(ETQ).map(k =>
+          `<button data-v="${k}" class="${k === v ? 'on' : ''}">${ETQ[k]}</button>`).join('')}</div>
+        <p class="hint">${esc(c.porque)} ${yo}</p>
+      </div>`;
+    }).join('')}`;
+}
+
+$('#calidades').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-cal] [data-v]');
+  if (!b) return;
+  const id = b.closest('[data-cal]').dataset.cal;
+  if (s.calidades[id] === b.dataset.v) return;
+  const antes = r.resumen[esc_()].total;
+  s.calidades[id] = b.dataset.v;
+  recalcular();
+  const d = r.resumen[esc_()].total - antes;
+  const nombre = CALIDADES.find(c => c.id === id).nombre;
+  toast(d ? `${nombre}: ${d > 0 ? '+' : ''}${fmtEur(d)} en el total` : `${nombre}: no cambia el total`, 2600);
+  pintarCalidades();
+});
+
+// ══════════════════ PRESUPUESTO ══════════════════
+const detalleLinea = (l, e) => l.porcentaje
+  ? `${fmtN(l.precios[e] * 100, 1)} % de lo anterior`
+  : `${fmtN(l.cantidad, l.cantidad % 1 ? 1 : 0)} ${l.p.ud} × ${fmtEur(l.efectivo[e])}`;
+
+function editorLinea(l) {
+  const p = l.p;
+  if (l.porcentaje) return `<div class="pl-edit"><p class="hint">${esc(p.nota)} El porcentaje se cambia en Supuestos.</p></div>`;
+  const tocado = s.precios[p.id] || s.cantidades[p.id] !== undefined;
+  const porCalidad = p.calidad || p.id === 'inversor' || p.id === 'rampa';
+  return `<div class="pl-edit">
+    ${l.manual
+      ? `<label>Cantidad (${p.ud})<input type="number" step="any" inputmode="decimal" data-cant="${p.id}" value="${l.cantidad}"></label>`
+      : `<p class="hint">Cantidad: ${fmtN(l.cantidad, 1)} ${p.ud}, sale de ${esc(p.origen)}.</p>`}
+    <div class="row3">${ESCENARIOS.map((x, k) =>
+      `<label>${x.nombre} (€/${p.ud})<input type="number" step="any" inputmode="decimal" data-precio="${p.id}" data-k="${k}" value="${l.precios[k]}"></label>`).join('')}</div>
+    ${porCalidad ? '<p class="hint">Entra o sale del total desde Calidades.</p>' : ''}
+    ${p.nota ? `<p class="hint">${esc(p.nota)}</p>` : ''}
+    ${tocado ? `<button class="danger-ghost" data-restaurar="${p.id}">Volver a los valores de partida</button>` : ''}
+  </div>`;
+}
+
+function lineaHTML(l, e) {
+  const off = !l.activa;
+  return `<div class="pl${off ? ' off' : ''}${abierta === l.id ? ' abierta' : ''}" data-pl="${l.id}">
+    <div class="pl-top"><span class="pl-nombre">${esc(l.p.nombre)}${off ? ' <span class="badge">fuera</span>' : ''}</span>
+      <span class="pl-imp" id="imp-${l.id}">${fmtEur(l.importes[e])}</span></div>
+    <div class="pl-det" id="det-${l.id}">${detalleLinea(l, e)}</div>
+    ${abierta === l.id ? editorLinea(l) : ''}
+  </div>`;
+}
+
+const RESUMEN_FILAS = [
+  ['contrato', 'Contrato de obra, sin IVA'], ['iva', 'IVA de la obra'], ['conIva', 'Contrato con IVA'],
+  ['honorarios', 'Honorarios técnicos'], ['estudios', 'Estudios previos'], ['licencia', 'ICIO y tasas'],
+  ['acometidas', 'Acometidas'], ['obraNueva', 'Obra nueva'], ['seguros', 'Seguros y tasaciones'],
+  ['contingencia', 'Contingencia'],
+];
+
+function supuestosHTML() {
+  const S = s.supuestos, del = S.superficiesDelPlano, dp = r.sup.delPlano;
+  const inp = (k, lbl, ro) => `<label>${lbl}<input type="number" step="any" inputmode="decimal" id="sup-${k}" data-sup="${k}"
+      value="${ro ? dp[k] : S[k]}"${ro ? ' readonly' : ''}></label>`;
+  const pct = (k, lbl) => `<label>${lbl} (%)<input type="number" step="any" inputmode="decimal" data-sup="${k}" data-pct="1" value="${r2(S[k] * 100)}"></label>`;
+  const tri = (k, lbl, esPct) => `<div class="tri"><span class="tri-lbl">${lbl}</span><div class="row3">${ESCENARIOS.map((x, i) =>
+      `<label>${x.nombre}<input type="number" step="any" inputmode="decimal" data-sup="${k}" data-k="${i}"${esPct ? ' data-pct="1"' : ''}
+        value="${esPct ? r2(S[k][i] * 100) : S[k][i]}"></label>`).join('')}</div></div>`;
+  const N = s.normativa;
+  return `<div class="card"><h2>Supuestos</h2>
+    <label class="chk"><input type="checkbox" id="del-plano"${del ? ' checked' : ''}> Superficies sacadas del plano</label>
+    <div class="row3">${inp('construida', 'Construida (m²)', del)}${inp('sotano', 'Sótano (m²)', del)}${inp('pavimento', 'Útil (m²)', del)}</div>
+    <div class="row3">${inp('factorConstruido', 'Útil → construido')}${inp('parcela', 'Parcela (m²)')}${inp('vidrio', 'Vidrio (m²)')}</div>
+    <div class="row3">${inp('proteccion', 'Protección solar (m²)')}</div>
+    <details><summary>Impuestos, honorarios y gastos</summary>
+      <div class="row3">${pct('ivaObra', 'IVA obra')}${pct('ivaHonorarios', 'IVA honorarios')}${pct('ggbi', 'GG + beneficio')}</div>
+      <div class="row3">${pct('icio', 'ICIO')}${pct('tasas', 'Tasas')}${pct('ajd', 'AJD')}</div>
+      ${tri('honorarios', 'Honorarios (% del PEM)', true)}
+      ${tri('seguridad', 'Seguridad y residuos (% de la obra)', true)}
+      ${tri('contingencia', 'Contingencia (% del contrato con IVA)', true)}
+      ${tri('notaria', 'Notaría y registro (€)')}
+      ${tri('estudios', 'Estudios previos (€)')}
+      ${tri('acometidas', 'Acometidas (€)')}
+      ${tri('seguros', 'Seguros y tasaciones (€)')}
+    </details>
+    <details><summary>Normativa</summary>
+      <label>Ordenanza<input type="text" data-norm="ordenanza" value="${esc(N.ordenanza)}"></label>
+      <div class="row3">
+        <label>Edificabilidad (m²/m²)<input type="number" step="any" inputmode="decimal" data-norm="edificabilidad" value="${N.edificabilidad}"></label>
+        <label>Ocupación (%)<input type="number" step="any" inputmode="decimal" data-norm="ocupacion" data-pct="1" value="${r2(N.ocupacion * 100)}"></label>
+        <label>Muro de fachada (m)<input type="number" step="any" inputmode="decimal" data-norm="muro" value="${N.muro}"></label>
+      </div>
+    </details>
+    <div class="btn-row"><button class="ghost" id="precios-partida">Volver a todos los precios de partida</button></div>
+  </div>`;
+}
+
+function pintarPresupuesto() {
+  const e = esc_();
+  const t = r.resumen[e];
+  $('#presupuesto').innerHTML = `
+    ${segEscenario()}
+    <p class="hint">Toca una partida para ver qué incluye y cambiar su cantidad o sus precios.</p>
+    ${GRUPOS.map(g => `<div class="card">
+      <div class="card-head"><h2>${g.nombre}</h2><b class="num" id="sub-${g.id}">${fmtEur(r.subtotales[g.id][e])}</b></div>
+      ${r.grupos[g.id].map(l => lineaHTML(l, e)).join('')}
+    </div>`).join('')}
+    <div class="card"><h2>Hasta el total</h2><div class="filas">
+      ${RESUMEN_FILAS.map(([k, lbl]) => fila(lbl, fmtEur(t[k]), `rs-${k}`)).join('')}
+      ${fila('<b>Total todo incluido</b>', `<b>${fmtEur(t.total)}</b>`, 'rs-total')}
+      ${fila('€/m² construido', `${fmtN(t.m2)} €/m²`, 'rs-m2')}
+    </div></div>
+    ${supuestosHTML()}`;
+}
+
+/** Cambia solo las cifras, sin repintar: así no se pierde el campo que estás escribiendo. */
+function refrescarPresupuesto() {
+  const e = esc_();
+  for (const g of GRUPOS) {
+    const sub = $(`#sub-${g.id}`); if (sub) sub.textContent = fmtEur(r.subtotales[g.id][e]);
+    for (const l of r.grupos[g.id]) {
+      const i = $(`#imp-${l.id}`); if (i) i.textContent = fmtEur(l.importes[e]);
+      const d = $(`#det-${l.id}`); if (d) d.textContent = detalleLinea(l, e);
+    }
+  }
+  const t = r.resumen[e];
+  for (const [k] of RESUMEN_FILAS) { const x = $(`#rs-${k}`); if (x) x.textContent = fmtEur(t[k]); }
+  $('#rs-total').innerHTML = `<b>${fmtEur(t.total)}</b>`;
+  $('#rs-m2').textContent = `${fmtN(t.m2)} €/m²`;
+  if (s.supuestos.superficiesDelPlano)
+    for (const k of ['construida', 'sotano', 'pavimento']) { const x = $(`#sup-${k}`); if (x) x.value = r.sup.delPlano[k]; }
+}
+
+$('#presupuesto').addEventListener('click', ev => {
+  const t = ev.target;
+  if (t.closest('.pl-top, .pl-det')) {
+    const id = t.closest('[data-pl]').dataset.pl;
+    abierta = abierta === id ? null : id;
+    pintarPresupuesto();
+    return;
+  }
+  if (t.dataset.restaurar) {
+    delete s.precios[t.dataset.restaurar]; delete s.cantidades[t.dataset.restaurar];
+    recalcular(); pintarPresupuesto();
+  } else if (t.id === 'precios-partida') {
+    if (!confirm('¿Volver a todos los precios y cantidades de partida?')) return;
+    s.precios = {}; s.cantidades = {};
+    recalcular(); pintarPresupuesto();
+  }
+});
+
+$('#presupuesto').addEventListener('change', ev => {
+  const t = ev.target, d = t.dataset;
+  if (t.id === 'del-plano') {
+    s.supuestos.superficiesDelPlano = t.checked;
+    recalcular(); pintarPresupuesto();
+    return;
+  }
+  if (d.norm === 'ordenanza') { s.normativa.ordenanza = t.value; recalcular(); return; }
+  const v = numero(t.value);
+  if (v === null || v < 0) { toast('Escribe un número'); return; }
+  const val = d.pct ? v / 100 : v;
+  if (d.precio) {
+    const p = partida(d.precio);
+    s.precios[p.id] = [...(s.precios[p.id] || p.precios)];
+    s.precios[p.id][+d.k] = val;
+  } else if (d.cant) {
+    s.cantidades[d.cant] = val;
+  } else if (d.sup) {
+    if (d.k !== undefined) { s.supuestos[d.sup] = [...s.supuestos[d.sup]]; s.supuestos[d.sup][+d.k] = val; }
+    else s.supuestos[d.sup] = val;
+  } else if (d.norm) {
+    s.normativa[d.norm] = val;
+  } else return;
+  recalcular();
+  refrescarPresupuesto();
+});
+
+// ══════════════════ PASOS ══════════════════
+function pintarPasos() {
+  const todos = PASOS.flatMap(f => f.pasos);
+  const hechos = todos.filter(p => s.pasos[p.id].estado === 'hecho').length;
+  $('#pasos').innerHTML = `
+    <div class="card">
+      <div class="fila"><span>${hechos} de ${todos.length} hechos</span></div>
+      <div class="barra-fondo"><div style="width:${(hechos / todos.length * 100).toFixed(1)}%"></div></div>
+      <p class="hint">Toca el círculo para marcar: pendiente ○ → en marcha ◐ → hecho ●. Toca el título para ver el detalle y apuntar notas.</p>
+    </div>
+    ${PASOS.map(f => `<div class="card"><h2>${esc(f.fase)}</h2>${f.pasos.map(p => {
+      const st = s.pasos[p.id];
+      const ab = pasosAbiertos.has(p.id);
+      return `<div class="paso ${st.estado}">
+        <button class="paso-est" data-paso="${p.id}" aria-label="Cambiar estado">${ICONO[st.estado]}</button>
+        <div class="paso-main">
+          <div class="paso-tit" data-abrir="${p.id}">${esc(p.titulo)}${st.nota && !ab ? ' <span class="badge">nota</span>' : ''}</div>
+          ${ab ? `<p class="hint">${esc(p.detalle)}</p>
+            <textarea data-nota="${p.id}" rows="2" placeholder="Notas, fechas, contactos…">${esc(st.nota)}</textarea>` : ''}
+        </div></div>`;
+    }).join('')}</div>`).join('')}`;
+}
+
+$('#pasos').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-paso]');
+  if (b) {
+    const st = s.pasos[b.dataset.paso];
+    st.estado = ESTADOS[(ESTADOS.indexOf(st.estado) + 1) % ESTADOS.length];
+    recalcular(); pintarPasos();
+    return;
+  }
+  const t = ev.target.closest('[data-abrir]');
+  if (t) {
+    const id = t.dataset.abrir;
+    pasosAbiertos.has(id) ? pasosAbiertos.delete(id) : pasosAbiertos.add(id);
+    pintarPasos();
+  }
+});
+$('#pasos').addEventListener('input', ev => {
+  const id = ev.target.dataset.nota;
+  if (id) { s.pasos[id].nota = ev.target.value; recalcular(); }
+});
+
+// ══════════════════ PLANO ══════════════════
+const plano = crearPlano($('#plano-svg'), {
+  estado: () => s,
+  planta: () => planta,
+  seleccion: () => seleccion,
+  alElegir: id => { seleccion = id; plano.pintar(); pintarPanel(); },
+  alMover: fin => {
+    r = presupuesto(s);
+    cabecera();
+    pintarChips();
+    if (fin) { recalcular(); pintarPanel(); } else refrescarPanel();
+  },
+});
+
+function pintarChips() {
+  $('#plantas').innerHTML = s.plano.plantas.map(p => {
+    const u = p.estancias.filter(e => e.tipo !== 'hueco').reduce((t, e) => t + areaEstancia(e), 0);
+    return `<button class="chip${p.id === planta ? ' on' : ''}" data-planta="${p.id}">${esc(p.nombre)}<small>${fmtN(u, 1)} m²</small></button>`;
+  }).join('');
+}
+
+function pintarPlano() {
+  pintarChips();
+  plano.pintar();
+  pintarPanel();
+}
+
+function pintarPanel() {
+  const p = plantaActual();
+  const e = estanciaElegida();
+  if (e) {
+    const med = (k, lbl) => `<label>${lbl}<input type="number" step="0.1" inputmode="decimal" data-est="${k}" value="${e[k]}"></label>`;
+    $('#plano-panel').innerHTML = `
+      <div class="ed-fila"><input type="text" data-est="nombre" value="${esc(e.nombre)}" aria-label="Nombre">
+        <span class="badge big" id="est-area">${e.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(e), 1) + ' m²'}</span></div>
+      <div class="ed-medidas">${med('w', 'Largo (m)')}${med('h', 'Fondo (m)')}${med('x', 'Desde extremo')}${med('y', 'Desde sur')}</div>
+      <div class="ed-fila">
+        <select data-est="tipo" aria-label="Tipo">${Object.entries(TIPOS).map(([k, v]) =>
+          `<option value="${k}"${k === e.tipo ? ' selected' : ''}>${v}</option>`).join('')}</select>
+        <button id="est-dup">Duplicar</button><button class="danger" id="est-del">Borrar</button><button id="est-ok" class="primary">Listo</button>
+      </div>
+      <p class="hint">Largo: a lo largo de la casa. Fondo: de la fachada sur hacia el norte. Arrastra la estancia o el círculo blanco de su esquina.</p>`;
+    return;
+  }
+  const est = p.estancias;
+  const util = est.filter(x => x.tipo !== 'hueco').reduce((t, x) => t + areaEstancia(x), 0);
+  const ch = comprobaciones(s, r.sup);
+  const avisos = ch.avisos.filter(a => a.planta === planta);
+  const lims = planta === 'sotano' ? [] : ch.limites;
+  $('#plano-panel').innerHTML = `
+    <div class="pp-top"><b>${esc(p.nombre)}</b><span>${fmtN(util, 1)} m² útiles</span></div>
+    ${lims.length ? `<div class="mini-barras">${lims.map(barra).join('')}</div>` : ''}
+    ${avisos.length ? `<ul class="avisos">${avisos.map(a => `<li>${esc(a.texto)}</li>`).join('')}</ul>` : ''}
+    <details${panelAbierto ? ' open' : ''} id="pp-estancias"><summary>Estancias (${est.length}) · toca una en el dibujo para moverla</summary>
+      <div class="list">${est.map(x => `<div class="list-item" data-elegir="${x.id}">
+        <span class="dot t-${x.tipo}"></span>
+        <div class="li-main"><div class="li-title">${esc(x.nombre)}</div><div class="li-sub">${fmtN(x.w, 2)} × ${fmtN(x.h, 2)} m</div></div>
+        <span class="li-z">${x.tipo === 'hueco' ? '—' : fmtN(areaEstancia(x), 1) + ' m²'}</span></div>`).join('')}</div>
+      <div class="btn-row" style="margin-top:10px"><button class="primary" id="est-add">+ Añadir estancia</button>
+        <button class="ghost" id="plano-partida">Volver al plano de partida</button></div>
+    </details>`;
+}
+
+function refrescarPanel() {
+  const e = estanciaElegida();
+  if (!e) return;
+  const a = $('#est-area'); if (a) a.textContent = e.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(e), 1) + ' m²';
+  for (const k of ['w', 'h', 'x', 'y']) {
+    const i = $(`[data-est="${k}"]`);
+    if (i && document.activeElement !== i) i.value = e[k];
+  }
+}
+
+$('#plantas').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-planta]');
+  if (!b) return;
+  planta = b.dataset.planta; seleccion = null;
+  pintarPlano();
+});
+$('#girar').addEventListener('click', () => plano.girar());
+$('#ampliar').addEventListener('click', ev => {
+  const on = plano.ampliar();
+  ev.currentTarget.classList.toggle('on', on);
+  toast(on ? 'Ampliado: desliza fuera de las estancias para moverte' : 'Dibujo entero');
+});
+$('#plano-panel').addEventListener('toggle', ev => {
+  if (ev.target.id === 'pp-estancias') panelAbierto = ev.target.open;
+}, true);
+
+$('#plano-panel').addEventListener('click', ev => {
+  const t = ev.target;
+  const li = t.closest('[data-elegir]');
+  if (li) { seleccion = li.dataset.elegir; plano.pintar(); pintarPanel(); return; }
+  const p = plantaActual();
+  if (t.id === 'est-ok') { seleccion = null; pintarPlano(); }
+  else if (t.id === 'est-add') {
+    const x = Math.max(0, ...p.estancias.map(e => e.x + e.w));
+    const nueva = { id: uid(), nombre: 'Estancia nueva', tipo: 'estar', x: r2(x), y: 0, w: 3, h: 3 };
+    p.estancias.push(nueva);
+    seleccion = nueva.id;
+    recalcular(); pintarPlano();
+  } else if (t.id === 'est-dup') {
+    const e = estanciaElegida();
+    const nueva = { ...e, id: uid(), nombre: e.nombre + ' (copia)', x: r2(e.x + e.w) };
+    p.estancias.push(nueva);
+    seleccion = nueva.id;
+    recalcular(); pintarPlano();
+  } else if (t.id === 'est-del') {
+    const e = estanciaElegida();
+    if (!confirm(`¿Borrar «${e.nombre}»?`)) return;
+    p.estancias = p.estancias.filter(x => x !== e);
+    seleccion = null;
+    recalcular(); pintarPlano();
+  } else if (t.id === 'plano-partida') {
+    if (!confirm('¿Volver al plano de partida? Se pierden los cambios de todas las plantas.')) return;
+    s.plano = copia(PLANO); seleccion = null;
+    recalcular(); pintarPlano();
+  }
+});
+
+$('#plano-panel').addEventListener('change', ev => {
+  const k = ev.target.dataset.est;
+  const e = estanciaElegida();
+  if (!k || !e) return;
+  if (k === 'nombre' || k === 'tipo') {
+    e[k] = ev.target.value || e[k];
+  } else {
+    const v = numero(ev.target.value);
+    if (v === null || ((k === 'w' || k === 'h') && v < 0.3)) { toast('Escribe una medida válida'); return; }
+    e[k] = r2(v);
+  }
+  recalcular();
+  pintarChips();
+  plano.pintar();
+  refrescarPanel();
+});
+
+// ══════════════════ NAVEGACIÓN ══════════════════
+function pintar() {
+  cabecera();
+  if (vista === 'resumen') pintarResumen();
+  else if (vista === 'plano') pintarPlano();
+  else if (vista === 'calidades') pintarCalidades();
+  else if (vista === 'presupuesto') pintarPresupuesto();
+  else if (vista === 'pasos') pintarPasos();
+}
+
+function irA(v) {
+  vista = v;
+  $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
+  $$('#tabbar .tab').forEach(x => x.classList.toggle('active', x.dataset.view === v));
+  pintar();
+}
+
+$('#tabbar').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-view]');
+  if (b) irA(b.dataset.view);
+});
+document.addEventListener('click', ev => {
+  const be = ev.target.closest('[data-esc]');
+  if (be) { s.escenario = +be.dataset.esc; recalcular(); pintar(); return; }
+  const ir = ev.target.closest('[data-ir]');
+  if (ir) irA(ir.dataset.ir);
+});
+window.addEventListener('resize', debounce(() => { if (vista === 'plano') plano.pintar(); }, 150));
+
+// ══════════════════ VERSIÓN NUEVA ══════════════════
+// Igual que la app de topografía: la versión nueva espera hasta que aceptas.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  let recargando = false;
+  const avisar = w => {
+    $('#nueva-version').hidden = false;
+    $('#actualizar').onclick = () => w.postMessage('SKIP_WAITING');
+  };
+  navigator.serviceWorker.register(new URL('sw.js', document.baseURI)).then(reg => {
+    if (reg.waiting && navigator.serviceWorker.controller) avisar(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const nuevo = reg.installing;
+      nuevo?.addEventListener('statechange', () => {
+        if (nuevo.state === 'installed' && navigator.serviceWorker.controller) avisar(nuevo);
+      });
+    });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recargando) return;
+    recargando = true;
+    location.reload();
+  });
+}
+
+pintar();
