@@ -180,8 +180,9 @@ button.danger-ghost{background:transparent;border-color:transparent;color:var(--
 .stat b{display:block;font-size:17px;font-variant-numeric:tabular-nums;color:var(--accent)}
 .stat span{font-size:10.5px;color:var(--txt2)}
 
-/* ── tabbar ── */
-#tabbar{
+/* ── tabbar: la barra de abajo, la misma en toda la app (Resumen · Terreno · Plano ·
+   Obra · Energía · Pasos). En Terreno, sus secciones van arriba, como las de Obra. ── */
+#tabbar,.barra-app{
   flex:0 0 auto;display:flex;background:var(--bg2);border-top:1px solid var(--line);
   height:calc(var(--tabh) + var(--safe-b));padding-bottom:var(--safe-b);
 }
@@ -189,8 +190,17 @@ button.danger-ghost{background:transparent;border-color:transparent;color:var(--
   flex:1;background:none;border:none;border-radius:0;color:var(--txt2);
   font-size:9.5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;
 }
+a.tab{text-decoration:none;-webkit-tap-highlight-color:transparent}
 .tab span{font-size:19px;line-height:1}
 .tab.active{color:var(--accent)}
+#tabbar.secciones{
+  order:0;height:auto;padding:6px 8px;gap:4px;border-top:0;border-bottom:1px solid var(--line);
+  overflow-x:auto;scrollbar-width:none;
+}
+#tabbar.secciones::-webkit-scrollbar{display:none}
+#tabbar.secciones .tab{flex:0 0 auto;flex-direction:row;gap:5px;font-size:12.5px;padding:6px 10px;border-radius:16px;white-space:nowrap}
+#tabbar.secciones .tab span{font-size:14px}
+#tabbar.secciones .tab.active{background:var(--panel2);color:var(--txt)}
 
 /* ── esquema del cuadrilátero ── */
 .quad-diagram{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px;margin:8px 0}

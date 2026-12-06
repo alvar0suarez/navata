@@ -1643,6 +1643,8 @@ function irA(v) {
   const cambia = vista !== v;
   vista = v;
   if (v !== 'plano') vista3d?.activar(false);
+  // El enlace dice dónde estás: al recargar, o al volver desde Terreno, se abre aquí.
+  try { history.replaceState(null, '', v === 'resumen' ? location.pathname : `#${v}`); } catch { /* nada */ }
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
   $$('#tabbar .tab').forEach(x => x.classList.toggle('active', x.dataset.view === pestana(v)));
   pintar();
@@ -1702,4 +1704,7 @@ document.addEventListener('visibilitychange', () => {
 // El historial empieza con el plano tal como está la primera vez que se abre.
 if (!versionesDe(s).length && !sinTocar() && versionar(s, { auto: true, origen: origenVersion })) guardarCambio();
 
-pintar();
+// Se abre en la vista del enlace (casa.html#obra, desde la barra de Terreno); si no, en Resumen.
+const VISTAS = ['resumen', 'plano', 'obra', 'calidades', 'presupuesto', 'mantenimiento', 'energia', 'pasos'];
+const deEnlace = decodeURIComponent(location.hash.slice(1));
+if (VISTAS.includes(deEnlace)) irA(deEnlace); else pintar();
