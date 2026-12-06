@@ -60,7 +60,7 @@ export function claseDe(e) {
   if (/lectura|biblioteca/.test(n)) return 'lectura';
   if (/vestidor/.test(n)) return 'vestidor';
   if (/despensa|trastero|bodega|instalac|lavander|servidor|tendedero|cultivo/.test(n)) return 'servicio';
-  if (e.tipo === 'dormir') return /principal|matrimonio/.test(n) ? 'principal' : 'dormitorio';
+  if (e.tipo === 'dormir') return /principal|matrimonio|suite|con (su )?bano/.test(n) ? 'principal' : 'dormitorio';
   if (e.tipo === 'bano') return 'bano';
   if (e.tipo === 'circulacion') return 'pasillo';
   if (e.tipo === 'estar') return 'estancia';

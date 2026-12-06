@@ -53,6 +53,24 @@ ok('pero un dormitorio lleva su pared', k(['Hueco', 'hueco'], ['Dormitorio princ
 ok('el principal, con puerta a su vestidor y a su baño', k(['Dormitorio principal', 'dormir'], ['Vestidor', 'servicio']) === 'puerta'
   && k(['Dormitorio principal', 'dormir'], ['Baño', 'bano']) === 'puerta');
 ok('entre dos dormitorios, pared', k(['Dormitorio 2', 'dormir'], ['Dormitorio 3', 'dormir']) === 'muro');
+ok('la escalera no abre puerta a un cuarto (daría a mitad de un tramo)', k(['Escalera', 'circulacion'], ['Dormitorio', 'dormir']) === 'muro'
+  && k(['Escalera', 'circulacion'], ['Baño', 'bano']) === 'muro' && k(['Escalera', 'circulacion'], ['Despensa', 'servicio']) === 'muro');
+ok('pero sí al garaje y al recibidor', k(['Escalera', 'circulacion'], ['Garaje', 'garaje']) === 'puerta' && k(['Escalera', 'circulacion'], ['Recibidor', 'circulacion']) === 'abierto');
+ok('la volada, abierta al salón; la de siempre, con su paso', k(['Escalera (volada)', 'circulacion'], ['Salón', 'estar']) === 'abierto'
+  && k(['Escalera', 'circulacion'], ['Salón', 'estar']) === 'paso');
+ok('un dormitorio «con baño», con puerta a su baño; uno cualquiera, no', k(['Dormitorio con baño', 'dormir'], ['Baño', 'bano']) === 'puerta'
+  && k(['Dormitorio 2', 'dormir'], ['Baño', 'bano']) === 'muro');
+{
+  // el baño junto a la escalera entra por el dormitorio, no por la escalera
+  const t1 = tabiquesDe([E('r', 'Recibidor', 'circulacion', 0, 0, 2, 2), E('d', 'Dormitorio con baño', 'dormir', 2, 0, 3, 3),
+    E('e', 'Escalera', 'circulacion', 0, 2, 2, 4), E('b', 'Baño', 'bano', 2, 3, 3, 3)]);
+  const del = id => t1.tabiques.filter(x => x.entre.includes(id) && x.tipo !== 'muro').map(x => x.entre.find(y => y !== id)).sort().join();
+  ok('el baño junto a la escalera, solo con puerta a su dormitorio', t1.accesibles.size === 4 && del('b') === 'd', del('b'));
+  // si un cuarto solo se puede abrir a la escalera o a otro, mejor al otro aunque la pared sea más corta
+  const t2 = tabiquesDe([E('e', 'Escalera', 'circulacion', 0, 0, 2, 5), E('g', 'Gimnasio', 'estar', 2, 0, 3, 2), E('s', 'Sauna', 'servicio', 2, 2, 2, 3)]);
+  const puertaSauna = t2.tabiques.find(x => x.entre.includes('s') && x.tipo === 'puerta');
+  ok('la sauna, por el gimnasio y no por la escalera', t2.accesibles.size === 3 && puertaSauna?.entre.includes('g'), JSON.stringify(puertaSauna?.entre));
+}
 ok('la pared común de dos estancias', JSON.stringify(paredComun(E('a', '', 'estar', 0, 0, 3, 4), E('b', '', 'estar', 3, 1, 2, 2))) === JSON.stringify({ a: [3, 1], b: [3, 3] }));
 
 // ── tabiques: se puede entrar en todo ──
@@ -70,6 +88,11 @@ const alt = alturasDe(s);
 const esc = de('b9', 'baja');
 const st = peldanosDe(esc, alt.suelo, alt.sueloAlta - alt.suelo);
 ok('la escalera sube hasta el piso de arriba', cerca(Math.max(...st.map(x => x.z1)), alt.sueloAlta, 0.02), String(Math.max(...st.map(x => x.z1))));
+{
+  const recta = E('x', 'Escalera (volada)', 'circulacion', 0, 0, 6, 1);
+  const ida = peldanosDe(recta, 0, 3), vuelta = peldanosDe(recta, 0, 3, true);
+  ok('al revés, arranca del otro lado', ida[0].x < 1 && vuelta[0].x > 5 && cerca(ida.at(-1).z1, vuelta.at(-1).z1, 1e-9), `${ida[0].x} → ${vuelta[0].x}`);
+}
 ok('con tabicas de menos de 18 cm', st.every((x, i) => i === 0 || x.z1 - st[i - 1].z1 < 0.19));
 ok('y dentro de su estancia', st.every(x => x.x - x.w / 2 >= esc.x - 0.01 && x.x + x.w / 2 <= esc.x + esc.w + 0.01 && x.y - x.d / 2 >= esc.y - 0.01 && x.y + x.d / 2 <= esc.y + esc.h + 0.01));
 

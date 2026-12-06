@@ -196,7 +196,15 @@ export function levantarDentro(s, vol) {
   for (const [de, a] of [['sotano', 'baja'], ['baja', 'alta']]) {
     const e = est(de).find(x => claseDe(x) === 'escalera');
     if (!e || !est(a).length) continue;
-    for (const st of peldanosDe(e, suelo[de], suelo[a] - suelo[de])) add('peldano', cajaPlano(st.x, st.y, st.w, st.d, suelo[de], st.z1));
+    const rec = est('baja').find(x => claseDe(x) === 'recibidor');
+    const largoX = e.w >= e.h, centro = x => [x.x + x.w / 2, x.y + x.h / 2];
+    const ini = largoX ? [e.x, e.y + e.h / 2] : [e.x + e.w / 2, e.y];
+    const fin = largoX ? [e.x + e.w, e.y + e.h / 2] : [e.x + e.w / 2, e.y + e.h];
+    const lejos = p => (rec ? Math.hypot(p[0] - centro(rec)[0], p[1] - centro(rec)[1]) : 0);
+    const alReves = lejos(fin) < lejos(ini) - 1e-6;  // que arranque del lado de la entrada
+    const voladaE = /volada|abierta/i.test(e.nombre || '');
+    for (const st of peldanosDe(e, suelo[de], suelo[a] - suelo[de], alReves))
+      add('peldano', cajaPlano(st.x, st.y, st.w, st.d, voladaE ? st.z1 - 0.07 : suelo[de], st.z1));
   }
   for (const m of cubos.mallas()) {
     if (m.material === mat.vidrio) m.castShadow = false;
