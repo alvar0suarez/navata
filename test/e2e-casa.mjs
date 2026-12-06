@@ -162,6 +162,61 @@ ok('el botón vuelve a verlo entero', Number(await p.getAttribute('#plano-svg', 
 const anchoPlano = await p.$eval('#view-plano', el => el.scrollWidth - el.clientWidth);
 ok('el plano cabe a lo ancho', anchoPlano <= 1, String(anchoPlano));
 
+// ── versiones del plano, como en GitHub ──
+const abrirVersiones = async () => {
+  await p.$eval('[data-exp="versiones"]', d => { d.open = true; d.scrollIntoView({ block: 'center' }); });
+};
+await abrirVersiones();
+const nVersiones = () => p.$$eval('[data-verify="versiones"] .version', n => n.length);
+const v0 = await nVersiones();
+await p.fill('[data-version-mensaje]', 'Antes de agrandar la cocina');
+await p.click('[data-version-guardar]');
+await abrirVersiones();
+ok('guardar una versión con tu mensaje', (await nVersiones()) === v0 + 1
+  && (await p.textContent('[data-verify="versiones"] .version')).includes('Antes de agrandar la cocina'));
+ok('la última es «la de ahora»', (await p.textContent('[data-verify="versiones"] .version.actual')).includes('la de ahora'));
+await p.click('[data-version-guardar]');
+ok('sin cambios no se guarda otra', (await nVersiones()) === v0 + 1);
+const elegirB1 = async () => { await p.$eval('#pp-estancias', d => { d.open = true; }); await p.click('[data-elegir="b1"]'); };
+await elegirB1();
+const anchoAntes = Number(await p.inputValue('[data-est="w"]'));
+await p.fill('[data-est="w"]', String(anchoAntes + 1));
+await p.dispatchEvent('[data-est="w"]', 'change');
+await p.click('#est-ok');
+await abrirVersiones();
+await p.click('[data-version-guardar]');
+await abrirVersiones();
+ok('con un cambio, la versión dice qué cambió', (await p.textContent('[data-verify="versiones"] .version')).includes('→'), await p.textContent('[data-verify="versiones"] .version'));
+// comparar: la otra debajo, con lo que cambia en colores
+await p.click('[data-verify="versiones"] .version:not(.actual) [data-version-comparar]');
+await p.waitForTimeout(100);
+ok('comparar pone la otra debajo del plano', await p.$('#plano-svg.comparando [data-capa="version"]') !== null);
+ok('con lo que cambia marcado', (await p.$$('#plano-svg [data-dif="cambiada"]')).length >= 1);
+ok('y en el panel, línea a línea', (await p.textContent('[data-verify="comparacion"]')).includes('m²'));
+await p.$eval('[data-mezcla]', i => { i.value = '100'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+ok('la barra pasa de ahora a antes', (await p.$eval('#plano-svg [data-capa="version"]', g => g.style.opacity)) === '1');
+await p.screenshot({ path: `${OUT}/casa-plano-comparar.png` });
+const salaComparando = await p.$eval('[data-id="b1"] rect', el => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+await p.mouse.click(salaComparando.x, salaComparando.y);
+ok('comparando, el plano no se edita', !(await p.isVisible('[data-est="w"]')));
+await p.click('[data-comparar-fin]');
+ok('✕ deja de comparar', await p.$('#plano-svg.comparando') === null && !(await p.isVisible('#comparar-barra')));
+// volver a una versión anterior, sin perder la de ahora
+const antesDeVolver = await nVersiones();
+await abrirVersiones();
+await p.click('[data-verify="versiones"] .version:not(.actual) [data-version-volver]');
+await p.waitForTimeout(150);
+await elegirB1();
+ok('volver devuelve el plano de entonces', Number(await p.inputValue('[data-est="w"]')) === anchoAntes);
+await p.click('#est-ok');
+await abrirVersiones();
+ok('y la vuelta queda en el historial', (await nVersiones()) >= antesDeVolver + 1
+  && (await p.textContent('[data-verify="versiones"] .version')).includes('Vuelves a'));
+await p.screenshot({ path: `${OUT}/casa-plano-versiones.png` });
+await p.waitForTimeout(600);
+const guardadoV = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
+ok('las versiones se guardan con el proyecto', Object.keys(guardadoV.versiones || {}).length === (await nVersiones()), Object.keys(guardadoV.versiones || {}).length);
+
 // ── obra › partidas: cambiar un precio ──
 await p.click('[data-view="obra"]');
 ok('Obra vuelve a donde estabas', await p.isVisible('[data-cal="chimenea"]'));
