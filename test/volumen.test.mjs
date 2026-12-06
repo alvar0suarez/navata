@@ -151,6 +151,29 @@ sOscuro.plano.plantas[1].estancias.push(E('bx', 'Dormitorio interior', 'dormir',
 ok('un dormitorio sin fachada se dice', patronesDe(sOscuro, volumenDe(sOscuro, enParcela(sOscuro))).find(x => x.id === 'luz').texto.includes('Dormitorio interior'));
 ok('la escalera junto a la entrada', pa['escalera-entrada'].cumple === true);
 ok('sin parcela, lo de la entrada no se sabe', patronesDe(estadoInicial(), null).find(x => x.id === 'ver-entrada').cumple === null);
+// ver la puerta desde dentro, pasos para robots, vivir en una planta, el ascensor
+ok('desde la cocina se ve la puerta: da al pasillo de la entrada (A) o a la entrada (B)', pa['ver-puerta'].cumple === true
+  && pa['ver-puerta'].texto.includes('al pasillo de la entrada') && pb['ver-puerta'].cumple === true && pb['ver-puerta'].texto.includes('a la entrada'), pa['ver-puerta'].texto);
+const pLejos = planoA();
+Object.assign(pLejos.plantas[1].estancias.find(e => e.id === 'b3'), { nombre: 'Estudio' });
+Object.assign(pLejos.plantas[1].estancias.find(e => e.id === 'b2'), { nombre: 'Cocina' });
+const sLejos = proyecto(pLejos);
+ok('con la cocina sin dar a la entrada ni a su pasillo, no', patronesDe(sLejos, volumenDe(sLejos, enParcela(sLejos))).find(x => x.id === 'ver-puerta').cumple === false);
+ok('pasillos de 1 m: justos para robots y sillas, y dice cuáles', pa['paso-robot'].cumple === false
+  && pa['paso-robot'].texto.includes('Pasillo de abajo (0,90 m)') && pa['paso-robot'].texto.includes('Pasillo de arriba'), pa['paso-robot'].texto);
+const pAncho = planoA();
+pAncho.plantas[1].estancias.find(e => e.id === 'b5').h = 1.3;
+pAncho.plantas[2].estancias.find(e => e.id === 'a3').h = 1.3;
+const sAncho = proyecto(pAncho);
+ok('con 1,30 m (1,20 libres), sí', patronesDe(sAncho, volumenDe(sAncho, enParcela(sAncho))).find(x => x.id === 'paso-robot').cumple === true);
+ok('abajo dormitorio y baño: se puede vivir en una planta', pa['una-planta'].cumple === true);
+const pSinDorm = planoA();
+pSinDorm.plantas[1].estancias = pSinDorm.plantas[1].estancias.filter(e => e.id !== 'b4');
+const una = patronesDe(proyecto(pSinDorm), null).find(x => x.id === 'una-planta');
+ok('sin dormitorio abajo, no, y dice qué falta', una.cumple === false && una.texto.includes('un dormitorio'), una.texto);
+ok('sin hueco de ascensor, se dice dónde dejarlo preparado', pa.ascensor.cumple === false && pa.ascensor.texto.includes('Calidades'));
+const sAsc = proyecto(planoA()); sAsc.apuntes = { ascensor: { preparar: true } };
+ok('con el hueco preparado, sí', patronesDe(sAsc, null).find(x => x.id === 'ascensor').cumple === true);
 ok('dos estancias que comparten pared', juntas({ x: 0, y: 0, w: 3, h: 4 }, { x: 3, y: 1, w: 2, h: 2 }) && !juntas({ x: 0, y: 0, w: 3, h: 4 }, { x: 3.5, y: 0, w: 2, h: 4 }));
 ok('los deseos sin texto no cuentan', deseosDe({ deseos: [{ id: '1', texto: 'Ver la entrada' }, { id: '2', texto: '  ' }, null] }).length === 1);
 

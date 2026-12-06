@@ -95,9 +95,30 @@ details summary{cursor:pointer;padding:10px 0 6px;color:var(--accent);font-size:
 .ed-fila input[type=text]{flex:1}
 .ed-fila select{flex:1;min-width:0}
 .ed-fila button{padding:9px 10px;font-size:13px}
-.ed-medidas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+.ed-medidas{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:8px 0}
 .ed-medidas label{font-size:10.5px}
 .ed-medidas input{padding:8px 6px;font-size:15px}
+/* el editor de estancias: lo que hay a la vista, lo que se añade de un toque */
+.editor{margin:8px 0 4px}
+.ed-cab{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ed-cab .mini,.paso-tam .mini,.ed-mover .mini{padding:7px 12px;font-size:13px}
+.chips-estancias,.plantillas{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.plantillas{flex-wrap:wrap;overflow:visible}
+.chips-estancias::-webkit-scrollbar{display:none}
+.chip-est,.chip-plantilla{display:inline-flex;align-items:center;gap:6px;flex:none;padding:7px 10px;font-size:13px;border-radius:20px;white-space:nowrap}
+.chip-est small,.chip-plantilla small{color:var(--txt2);font-size:11px}
+.chip-plantilla{background:var(--bg2)}
+.editor-estancia{display:flex;flex-direction:column;gap:8px}
+.ed-tam{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.paso-tam{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;gap:4px 6px;align-items:center}
+.paso-tam>span{grid-column:1/-1;font-size:11.5px;color:var(--txt2)}
+.paso-tam input{min-width:0;width:100%;text-align:center;padding:8px 4px;font-size:15px}
+.ed-mover{display:flex;flex-direction:column;gap:4px}
+.ed-mover>span{font-size:11.5px;color:var(--txt2)}
+.ed-mover>div{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.ed-mover button{font-size:17px;line-height:1.1;display:flex;flex-direction:column;align-items:center;gap:1px}
+.ed-mover button small{font-size:10.5px;color:var(--txt2)}
+.aviso-pisa{color:var(--danger)}
 
 .rej{stroke:#18212c;stroke-width:.02}
 .rej.cinco{stroke:#253242;stroke-width:.04}
