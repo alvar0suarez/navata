@@ -91,6 +91,17 @@ await p.dispatchEvent('[data-e="bateria.kwh"]', 'change');
 await p.waitForTimeout(150);
 ok('cambiar la batería baja el presupuesto', (await p.textContent('#toast')).includes('Presupuesto: −'), await p.textContent('#toast'));
 ok('la sección sigue abierta tras el cambio', await p.$eval('[data-sec="tejado"]', d => d.open));
+// Abrir y cambiar en el mismo instante: el evento «toggle» del navegador llega en
+// otra tarea, después del repintado. Así falló en CI con el código de antes.
+const sigue = await p.evaluate(() => {
+  document.querySelector('#energia [data-sec="casa"]').open = true;
+  const i = document.querySelector('[data-e="casa.personas"]');
+  i.value = '5';
+  i.dispatchEvent(new Event('change', { bubbles: true }));
+  return document.querySelector('#energia [data-sec="casa"]').open;
+});
+ok('abrir y cambiar a la vez no cierra la sección', sigue);
+ok('y el cambio se ve', (await p.textContent('[data-sec="casa"] .aj-sub')).includes('5 personas'));
 await p.fill('[data-e="solar.inclinacion"]', '95');
 await p.dispatchEvent('[data-e="solar.inclinacion"]', 'change');
 await p.waitForTimeout(100);

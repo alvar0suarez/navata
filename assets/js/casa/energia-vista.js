@@ -125,6 +125,10 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
     <summary><span class="aj-tit">${resumen[0]}</span><span class="aj-sub">${resumen[1]}</span></summary>${cuerpo}</details>`;
 
   function pintar() {
+    // Lo abierto se lee del DOM justo antes de repintar: el evento «toggle» llega
+    // tarde (en otra tarea) y, si el repintado va antes, se pierde con el nodo viejo.
+    for (const d of el.querySelectorAll('details[data-sec]')) d.open ? abiertos.add(d.dataset.sec) : abiertos.delete(d.dataset.sec);
+    const fino = (id, resumen, cuerpo) => `<details class="finos" data-sec="${id}"${abiertos.has(id) ? ' open' : ''}><summary>${resumen}</summary>${cuerpo}</details>`;
     const s = estado(), en = resultado();
     const E = s.energia, a = en.anual;
     const si = id => s.calidades[id] === 'si';
@@ -147,12 +151,11 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
         ${num(s, 'solar.orientacion', 'Orientación', { ud: '° desde el sur', min: -90, max: 90 })}
         ${num(s, 'solar.inversor', 'Inversor', { ud: 'kW' })}</div>
       <p class="hint">Orientación: 0 es el sur; positivo, hacia el oeste. El fondo de tu parcela mira a unos 32° al oeste del sur.</p>
-      <details class="finos"><summary>Más ajustes del tejado</summary>
+      ${fino('tejado-mas', 'Más ajustes del tejado', `
         <div class="row3">${num(s, 'solar.faldon', 'Fondo que cubre el faldón', { pct: true, ud: '%', max: 100 })}
           ${num(s, 'solar.alero', 'Alero', { ud: 'm' })}${num(s, 'solar.aprovechable', 'Aprovechable', { pct: true, ud: '%', max: 100 })}</div>
         <div class="row3">${num(s, 'solar.perdidas', 'Pérdidas', { pct: true, ud: '%', max: 60 })}
-          ${num(s, 'solar.sombras', 'Sombras', { pct: true, ud: '%', max: 90 })}</div>
-      </details>
+          ${num(s, 'solar.sombras', 'Sombras', { pct: true, ud: '%', max: 90 })}</div>`)}
       <div class="filas">${fila('Potencia', `${dec(en.kWp)} kWp`)}${fila('Produce', `${kwh(a.produccion)} al año · ${fmtN(en.especifica)} kWh por kWp`)}</div>
       ${enProyecto(s, 'bateria', 'Batería')}
       ${si('bateria') ? `<div class="row3">${num(s, 'bateria.kwh', 'Capacidad', { ud: 'kWh' })}
@@ -172,12 +175,11 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
       <p class="hint">Una casa muy bien aislada, con triple vidrio y ventilación con recuperador, pide 20-35 kWh/m² al año de calor; una que solo cumple el mínimo, 45-60.</p>
       <div class="en-proyecto"><span>La aerotermia trabaja</span>${seg(s, 'casa.climaConSol', [['true', 'Con el sol'], ['false', 'Repartida']])}</div>
       <p class="hint">Con suelo radiante, el suelo guarda el calor: calentar a mediodía aprovecha el tejado.</p>
-      <details class="finos"><summary>Más ajustes de la casa</summary>
+      ${fino('casa-mas', 'Más ajustes de la casa', `
         <div class="row3">${num(s, 'casa.scop', 'SCOP calor')}${num(s, 'casa.seer', 'SEER frío')}${num(s, 'casa.copAcs', 'COP agua caliente')}</div>
         <div class="row3">${num(s, 'casa.electro', 'Electrodomésticos y luz', { ud: 'kWh/año' })}
           ${num(s, 'casa.despacho', 'Despacho', { ud: 'kWh/año' })}${num(s, 'casa.siempre', 'Siempre encendido', { ud: 'kWh/año' })}</div>
-        <div class="row3">${num(s, 'casa.aprovechaCalor', 'Calor del sótano que llega a la casa', { pct: true, ud: '%', max: 100 })}</div>
-      </details>`);
+        <div class="row3">${num(s, 'casa.aprovechaCalor', 'Calor del sótano que llega a la casa', { pct: true, ud: '%', max: 100 })}</div>`)}`);
 
     const c = en.coches;
     const cochesHTML = det('coches', ['Coches', c.n ? `${c.n} · ${fmtN(c.km)} km al año · ${kwh(a.bloques.coches)} en casa` : 'ninguno'], `
@@ -194,10 +196,9 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
         ${fila('En eléctrico, en casa', `${fmtEur(c.costeCasa)} al año`)}
         ${fila('En eléctrico, fuera', `${fmtEur(c.costeFuera)} al año · ${kwh(c.kwhFuera)}`)}
         ${fila('<b>Ahorras</b>', `<b>${fmtEur(c.ahorro)} al año</b>`)}</div>` : ''}
-      <details class="finos"><summary>Precios de los coches</summary>
+      ${fino('coches-mas', 'Precios de los coches', `
         <div class="row3">${num(s, 'combustible.precio', 'Gasolina', { ud: '€/L' })}${num(s, 'combustible.consumo', 'Un coche de gasolina', { ud: 'L/100 km' })}
-          ${num(s, 'tarifa.publica', 'Cargar fuera', { ud: '€/kWh' })}</div>
-      </details>`);
+          ${num(s, 'tarifa.publica', 'Cargar fuera', { ud: '€/kWh' })}</div>`)}`);
 
     const h = en.huerto, H = E.huerto;
     const huerto = det('huerto', ['Huerto', si('huerto') ? `${dec(H.hoja + H.fruto)} m² · ${kwh(h.kwh)} · ${fmtN(h.kgHoja + h.kgFruto)} kg al año` : 'no'], `
@@ -214,13 +215,12 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
         ${fila('Te cuesta en luz', `${fmtEur(h.coste)} al año · ${dec(h.kw, 2)} kW encendido`)}
         ${fila('Lo que no compras', `${fmtEur(h.valor)} al año`)}
       </div>
-      <details class="finos"><summary>Más ajustes del huerto</summary>
+      ${fino('huerto-mas', 'Más ajustes del huerto', `
         <div class="row3">${num(s, 'huerto.eficacia', 'LED', { ud: 'µmol/J' })}${num(s, 'huerto.clima', 'Clima y bombas', { pct: true, ud: '% de las luces', max: 200 })}</div>
         <div class="row3">${num(s, 'huerto.rendHoja', 'Hoja', { ud: 'kg/m²·año' })}${num(s, 'huerto.rendFruto', 'Fruto', { ud: 'kg/m²·año' })}</div>
         <div class="row3">${num(s, 'huerto.precioHoja', 'Hoja en la tienda', { ud: '€/kg' })}${num(s, 'huerto.precioFruto', 'Fruto en la tienda', { ud: '€/kg' })}</div>
         <div class="row3">${num(s, 'huerto.comeHoja', 'Hoja por persona', { ud: 'kg/año' })}${num(s, 'huerto.comeFruto', 'Fruto por persona', { ud: 'kg/año' })}</div>
-        <p class="hint">Las granjas verticales comerciales sacan 60-105 kg de lechuga por m² y año. En casa, con NFT o aeroponía, 40-50 es razonable.</p>
-      </details>` : ''}`);
+        <p class="hint">Las granjas verticales comerciales sacan 60-105 kg de lechuga por m² y año. En casa, con NFT o aeroponía, 40-50 es razonable.</p>`)}` : ''}`);
 
     const ia = en.ia, I = E.ia;
     const iaHTML = det('ia', ['IA en casa', si('cuartoIA') ? `${dec(I.kw)} kW ahora · hasta ${dec(I.kwMax)} kW · ${kwh(ia.kwh)}` : 'no'], `
@@ -276,7 +276,7 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
         <div class="leyenda en-linea">${BLOQUES.map((b, i) => `<div class="ley"><i class="s${i + 1}"></i><span>${b.nombre}</span></div>`).join('')}</div>
         ${graficoMeses(en, elegido)}
         <div id="det-mes">${detalleMes(en, elegido)}</div>
-        <details class="finos"><summary>Ver la tabla</summary>${tablaMeses(en)}</details>
+        ${fino('tabla', 'Ver la tabla', tablaMeses(en))}
       </div>
       <div class="card"><h2>Lo que sale de esto</h2>
         <ul class="conclusiones">${en.conclusiones.map(x => `<li class="${x.nivel}"><span class="ico" aria-label="${NIVEL[x.nivel][1]}">${NIVEL[x.nivel][0]}</span><span>${esc(x.texto)}</span></li>`).join('')}</ul>
@@ -285,11 +285,6 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
   }
 
   // ── lo que toca el dedo ──
-  el.addEventListener('toggle', ev => {
-    const d = ev.target.closest?.('[data-sec]');
-    if (d && ev.target === d) d.open ? abiertos.add(d.dataset.sec) : abiertos.delete(d.dataset.sec);
-  }, true);
-
   el.addEventListener('click', ev => {
     const t = ev.target;
     const mes = t.closest('[data-mes]');
