@@ -188,7 +188,13 @@ export const NIVELES = {
     rec: 'Lo mismo con algo de roca que se rompe con la cuchara y taludes más tendidos.',
     alta: 'Vertedero más lejos y más maquinaria. La roca dura va aparte, en su provisión.',
     clave: 'En tierra se excava con retro; en granito sano hace falta martillo hidráulico o microvoladura, y el m³ cuesta tres a cinco veces más. Por eso el geotécnico es lo primero.',
+  },  plataforma: {
+    cont: 'La tierra del vaciado, extendida y compactada con la máquina de la obra alrededor de la casa.',
+    rec: 'Lo mismo por tongadas de 30 cm bien compactadas, con su pendiente para que el agua se aleje de la casa.',
+    alta: 'Con ensayos de compactación y una capa de grava drenante bajo la terraza.',
+    clave: 'Subir la casa sobre la rasante pide rellenar alrededor; con la tierra del propio sótano, sale casi gratis y te ahorras camiones.',
   },
+
   muros: {
     cont: 'Muro de hormigón armado de 30 cm encofrado a dos caras.',
     rec: '30 cm con hormigón hidrófugo y banda hidroexpansiva en las juntas: no entra agua por donde se paró el hormigonado.',

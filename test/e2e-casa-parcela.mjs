@@ -74,6 +74,40 @@ ok('se puede mover hacia el fondo', (await p.textContent('[data-conc="cabe"]')).
 const ancho = await p.$eval('#plano-panel', el => el.scrollWidth - el.clientWidth);
 ok('el panel no se sale a lo ancho en 390 px', ancho <= 1, String(ancho));
 
+// ── el terreno de tu levantamiento, dentro de la casa ──
+ok('sin levantamiento, dice que el vaciado va a ojo', await p.isVisible('[data-verify="terreno-vacio"]'));
+await p.waitForTimeout(700); // que se guarde lo último (desde la calle: 6 m) antes de recargar
+await p.evaluate(async () => {
+  const m = await import('./assets/js/libreta.js');
+  localStorage.setItem('navata.project.v1', JSON.stringify(m.proyectoDeLibreta()));
+});
+await p.reload({ waitUntil: 'networkidle' });
+await p.click('[data-view="plano"]');
+await p.click('[data-planta="parcela"]');
+await p.waitForSelector('[data-verify="terreno"]');
+ok('las curvas de nivel de tu levantamiento, en la parcela', (await p.$$('#plano-svg [data-verify="curvas"] .p-curva')).length >= 8);
+ok('y la cota del terreno en cada esquina de la casa', (await p.$$('#plano-svg .p-cota-terreno')).length === 4);
+const ter = () => p.$eval('[data-verify="terreno"]', el => ({ excavar: +el.dataset.excavar, camiones: +el.dataset.camiones, subida: +el.dataset.subida }));
+const t0 = await ter();
+ok('el vaciado, con tu terreno', t0.excavar > 300 && t0.camiones > 5 && t0.subida === 0, JSON.stringify(t0));
+ok('dice el desnivel bajo la casa y si cabe el talud', /desnivel/.test(await p.textContent('[data-verify="terreno"]'))
+  && /talud/.test(await p.textContent('[data-verify="terreno"]')));
+await p.$eval('[data-verify="terreno"]', el => el.scrollIntoView({ block: 'center' }));
+await p.screenshot({ path: `${OUT}/casa-parcela-terreno.png` });
+for (let i = 0; i < 12; i++) await p.click('[data-subida="0.1"]');
+const t1 = await ter();
+ok('subir la casa 1 m: menos vaciado y menos camiones', t1.subida === 1 && t1.excavar < t0.excavar && t1.camiones < t0.camiones, JSON.stringify(t1));
+ok('no deja pasar de lo que dijo el ayuntamiento', (await p.textContent('.subida b')).includes('1,00'));
+await p.click('[data-view="obra"]');
+await p.click('#calidades .seg-sub [data-ir="presupuesto"]');
+await p.click('[data-pl="excavacion"]');
+ok('el vaciado del presupuesto sale de tu levantamiento', (await p.textContent('[data-pl="excavacion"]')).includes('tu levantamiento'));
+ok('y subir la casa trae el relleno de la plataforma', !(await p.$eval('[data-pl="plataforma"]', el => el.classList.contains('off'))));
+await p.click('[data-view="plano"]');
+await p.click('[data-planta="parcela"]');
+for (let i = 0; i < 10; i++) await p.click('[data-subida="-0.1"]');
+ok('y se puede volver a la rasante', (await ter()).subida === 0);
+
 // el norte del plano, el de verdad
 await p.click('[data-planta="baja"]');
 const rot = await p.$eval('#plano-svg .norte', g => g.getAttribute('transform'));

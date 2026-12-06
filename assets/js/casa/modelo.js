@@ -225,8 +225,16 @@ export const PARTIDAS = [
 
   // ── 2 · sótano ──
   { id: 'excavacion', grupo: 'sotano', nombre: 'Excavación y transporte a vertedero', ud: 'm³',
-    cantidad: c => Math.round(c.sup.sotano * 5.5 / 10) * 10, origen: 'sótano × 5,5 m',
+    // Con tu levantamiento, el vaciado de verdad: del terreno medido al fondo del sótano,
+    // con holgura y taludes (terreno.js). Sin él, a ojo: la superficie del sótano × 5,5 m.
+    cantidad: c => (c.tierras ? c.tierras.excavar + c.tierras.desmonte : Math.round(c.sup.sotano * 5.5 / 10) * 10),
+    origen: 'sótano × 5,5 m (sin tu levantamiento)',
+    origenDe: c => c.tierras && `tu levantamiento: vaciado del sótano con holgura y taludes (${c.tierras.profundidad.media.toFixed(1).replace('.', ',')} m de media)`,
     precios: [22, 18, 28], nota: 'Vaciado de unos 3,5 m de profundidad con taludes.' },
+  { id: 'plataforma', grupo: 'sotano', nombre: 'Relleno de la plataforma alrededor de la casa', ud: 'm³',
+    cantidad: c => c.tierras?.rellenoPlataforma ?? 0, origen: 'tu levantamiento: allanar alrededor de la casa a la cota que elijas',
+    activa: c => !!c.tierras && c.tierras.rellenoPlataforma > 0, precios: [12, 9, 18],
+    nota: 'Extender y compactar por tongadas, con la tierra del propio vaciado: subir o allanar la terraza y los caminos de alrededor. El relleno del trasdós de los muros va en la impermeabilización.' },
   { id: 'muros', grupo: 'sotano', nombre: 'Muros de sótano de hormigón armado', ud: 'm²',
     cantidad: c => Math.round(4 * Math.sqrt(c.sup.sotano) * 3.3), origen: 'perímetro × altura',
     precios: [230, 200, 270], nota: 'Junto a medianeras o con agua harían falta muros pantalla, más caros.' },
