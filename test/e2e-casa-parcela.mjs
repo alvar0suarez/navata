@@ -113,6 +113,19 @@ await p.click(`[data-dist-usar="${vuelta}"]`);
 await p.waitForTimeout(150);
 ok('se puede volver a la de antes', (await p.textContent('[data-verify="distribuciones"] summary')).includes('«La mía»'));
 
+// con la parcela, el plano sabe dónde van las ventanas y la puerta, y los muebles
+ok('con la parcela, las ventanas en su fachada', (await p.$$('#plano-svg .ventana-plano')).length >= 3);
+ok('y la puerta de la casa', await p.$('#plano-svg .puerta-casa') !== null);
+await p.click('#capas');
+ok('ventanas y muebles ya se pueden encender', !(await p.$eval('[data-capa-plano="muebles"]', i => i.disabled)));
+await p.click('[data-capa-plano="muebles"]');
+await p.click('[data-capas-cerrar]');
+ok('los muebles, en el plano', (await p.$$('#plano-svg .mueble')).length >= 5);
+await p.screenshot({ path: `${OUT}/casa-plano-muebles.png` });
+await p.click('#capas');
+await p.click('[data-capa-plano="muebles"]');
+await p.click('[data-capas-cerrar]');
+
 // energía: la teja solar mira a donde dice la parcela
 await p.click('[data-view="energia"]');
 await p.click('#energia [data-sec="tejado"] > summary');
