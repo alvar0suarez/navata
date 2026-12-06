@@ -237,3 +237,40 @@ details.exp>summary{font-size:12.5px;padding:8px 0 2px}
 dl.ordenanza{margin:4px 0 0}
 dl.ordenanza dt{font-weight:600;font-size:12.5px;margin-top:9px}
 dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt2)}
+
+/* ── la parcela ── */
+#plano-svg.es-parcela{touch-action:pan-x pan-y}
+.p-parcela{fill:#16202b;stroke:#9aa7b4;stroke-width:.12}
+.p-edificable{fill:none;stroke:#5ee1a0;stroke-width:.08;stroke-dasharray:.4 .3;opacity:.8}
+.p-calle{stroke:#f0a35e;stroke-width:.45;stroke-linecap:round}
+.p-calle-txt{fill:#f0a35e;font:700 .9px system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle;letter-spacing:.15px}
+.p-entrada{fill:#f0a35e;stroke:#0a0e13;stroke-width:.12}
+.p-ret{fill:#5ee1a0;font:.62px system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle;opacity:.9}
+.p-vecina{fill:#526273;font:.75px system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle}
+.p-sombra{fill:#000;fill-opacity:.42;stroke:#4a5a6b;stroke-width:.07;stroke-dasharray:.3 .2}
+.p-casa{fill:#0d1117;stroke:#e6edf3;stroke-width:.14}
+.sala polygon{stroke-width:.05;fill-opacity:.22}
+.t-estar polygon{fill:#4ea8de;stroke:#4ea8de}.t-dormir polygon{fill:#5ee1a0;stroke:#5ee1a0}
+.t-bano polygon{fill:#56d4dd;stroke:#56d4dd}.t-servicio polygon{fill:#f0a35e;stroke:#f0a35e}
+.t-circulacion polygon{fill:#9aa7b4;stroke:#9aa7b4}.t-garaje polygon{fill:#c792ea;stroke:#c792ea}
+.t-hueco polygon{fill:none;stroke:#5b6b7c}
+.p-sala{fill:#e6edf3;font:.55px system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
+.p-fachada{fill:#9aa7b4;font:700 .7px system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle}
+.p-fachada.solar{fill:#f2c94c}
+.p-sol{stroke:#f2c94c;stroke-width:.14;stroke-dasharray:.35 .25}
+.p-sol-disco{fill:#f2c94c}
+.p-escala line{stroke:#9aa7b4;stroke-width:.12}
+.p-escala text{fill:#9aa7b4;font:.6px system-ui,sans-serif;text-anchor:middle}
+.parcela-cab{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin-bottom:6px}
+.parcela-cab span{color:var(--txt2);font-variant-numeric:tabular-nums}
+.parcela-giro{align-items:center;flex-wrap:nowrap}
+.parcela-giro .hint{margin:0;flex:1}
+.parcela-sol{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;align-items:end}
+.parcela-sol .hint{grid-column:1/-1;margin:0}
+.parcela-sol input[type=range]{width:100%}
+.parcela-vacia p{margin:0 0 8px;font-size:13px;line-height:1.5}
+.normas li.info .ico{background:rgba(78,168,222,.15);color:var(--accent)}
+.norte-fondo{fill:#0a0e13;fill-opacity:.82;stroke:#2a3441;stroke-width:.05}
+.parcela-vacia{padding:2px 0}
+.dos-campos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.rumbo-plano{fill:#f2c94c;font:700 .36px system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle;opacity:.9;pointer-events:none}

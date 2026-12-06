@@ -13,7 +13,8 @@
 //  · Lo que no se ve en el día tipo (días nublados seguidos) baja un poco el
 //    autoconsumo real: las cifras son para decidir, no para el contrato.
 
-import { superficies, faldon, areaSolar, fmtN } from './calculo.js';
+import { superficies, faldon, areaSolar, orientacionSolar, enParcela, fmtN } from './calculo.js';
+import { parcelaDe } from './parcela.js';
 
 const suma = a => a.reduce((t, v) => t + v, 0);
 const rad = g => g * Math.PI / 180;
@@ -268,7 +269,7 @@ export function balance(s, { sinBateria = false, iaMax = false, sin = null } = {
   const area = si('tejaSolar') ? areaSolar(s) : 0;
   const tec = TECNOLOGIAS[E.solar.tecnologia] || TECNOLOGIAS.mono;
   const kWp = area * tec.wpm2 / 1000;
-  const S = sol(E.solar);
+  const S = sol({ ...E.solar, orientacion: orientacionSolar(s) });
   const D = demanda(s, { iaMax });
   const kwh = si('tejaSolar') && si('bateria') && !sinBateria ? E.bateria.kwh : 0;
   const bat = { util: kwh * (1 - E.bateria.reserva), potencia: Math.max(3, kwh * 0.5), eta: 0.95 };
@@ -401,6 +402,9 @@ export function energia(s, r) {
     casa: { coste: costeDe('casa') },
     potencia,
     faldon: f,
+    // De dónde sale la orientación de la teja solar: de la parcela (con su tejado) o de aquí.
+    orientacion: { grados: orientacionSolar(s), tejado: parcelaDe(s).orientarTejado ? enParcela(s)?.t || null : null,
+      hayParcela: !!enParcela(s) },
   };
   res.conclusiones = conclusiones(s, res);
   return res;

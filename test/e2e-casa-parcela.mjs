@@ -1,0 +1,109 @@
+// La casa en su parcela, en un móvil: sin la forma de la parcela lo dice; con
+// ella (una inventada: la de verdad es un dato del dueño), dibuja la calle, lo
+// edificable, la casa y el sol, se puede girar y mover, el norte del plano es el
+// de verdad y Energía orienta la teja solar con lo que sale de aquí.
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+const OUT = process.env.SHOT_DIR || 'test/screenshots';
+mkdirSync(OUT, { recursive: true });
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
+const p = await ctx.newPage();
+const errs = []; p.on('pageerror', e => errs.push('pageerror: ' + e.message));
+p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
+p.on('dialog', d => d.accept());
+const ok = (n, c, x = '') => console.log((c ? ' ok  ' : 'FAIL ') + n + (x ? ' — ' + x : '')) || (c ? 0 : errs.push(n));
+
+const base = (process.env.APP_URL || 'http://127.0.0.1:8899/index.html').replace(/index\.html$/, '');
+await p.goto(base + 'casa.html', { waitUntil: 'networkidle' });
+await p.evaluate(() => localStorage.removeItem('navata.casa.v1'));
+await p.reload({ waitUntil: 'networkidle' });
+
+// ── sin la forma de la parcela ──
+await p.click('[data-view="plano"]');
+await p.click('[data-planta="parcela"]');
+ok('sin forma de parcela, lo dice', await p.isVisible('[data-verify="parcela-vacia"]'));
+ok('y el chip lo avisa', (await p.textContent('[data-planta="parcela"]')).includes('sin datos'));
+
+// ── con una parcela inventada: 16 × 31,6 m, la calle al nor-noreste ──
+await p.evaluate(() => {
+  const rad = g => g * Math.PI / 180;
+  const o = [Math.sin(rad(30)), Math.cos(rad(30))], w = [o[1], -o[0]];
+  const P = (a, b) => [500000 + o[0] * a + w[0] * b, 4500000 + o[1] * a + w[1] * b];
+  const s = JSON.parse(localStorage.getItem('navata.casa.v1') || '{}');
+  s.tipo = 'navata-casa';
+  s.parcela = { catastro: { vertices: [P(15.8, 8), P(15.8, -8), P(-15.8, -8), P(-15.8, 8)], entrada: P(15.9, 0.5),
+    vecinas: [{ etiqueta: '12', punto: P(0, 20) }], convergencia: 0, lat: 40.59, lon: -3.98 } };
+  localStorage.setItem('navata.casa.v1', JSON.stringify(s));
+});
+await p.reload({ waitUntil: 'networkidle' });
+await p.click('[data-view="plano"]');
+await p.click('[data-planta="parcela"]');
+await p.waitForSelector('#plano-svg[data-verify="parcela"]');
+ok('dibuja la parcela', await p.$('#plano-svg .p-parcela') !== null && await p.$('#plano-svg .p-calle') !== null);
+ok('la casa cabe', (await p.getAttribute('#plano-svg', 'data-cabe')) === 'true');
+const fachadas = await p.$$eval('#plano-svg .p-fachada', n => n.map(x => x.textContent));
+ok('cuatro fachadas con su orientación', fachadas.length === 4 && fachadas.includes('SSO') && fachadas.includes('ESE'), fachadas.join(' '));
+ok('la del tejado solar, marcada: ESE, porque al SSO el faldón subiría demasiado', (await p.textContent('#plano-svg .p-fachada.solar')) === 'ESE');
+ok('y dice cuánto se pierde', /\d+ % menos/.test(await p.textContent('[data-conc="tejado-otra"]')), await p.textContent('[data-conc="tejado-otra"]'));
+ok('dice dónde está la calle', (await p.textContent('[data-conc="calle"]')).includes('nor-noreste'));
+ok('avisa de que la puerta no da a la calle', await p.$eval('[data-conc="puerta"]', li => li.classList.contains('aviso')));
+ok('dibuja la sombra de la casa', await p.$('#plano-svg .p-sombra') !== null);
+await p.screenshot({ path: `${OUT}/casa-parcela.png` });
+
+// mover el sol no repinta el panel (el dedo no pierde la barra)
+const barra = await p.$('[data-sol="hora"]');
+await p.$eval('[data-sol="hora"]', i => { i.value = '9'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+ok('el sol se mueve sin rehacer el panel', await barra.evaluate(i => i.isConnected) && (await p.textContent('#sol-hora')) === '9:00');
+await p.selectOption('[data-sol="mes"]', '6');
+ok('en junio, sol a otra altura', (await p.textContent('#sol-txt')).includes('°'));
+
+// girar la casa: atravesada no cabe
+await p.click('[data-par-girar]');
+await p.waitForTimeout(100);
+ok('girar la casa la gira', (await p.getAttribute('#plano-svg', 'data-giro')) === '0');
+ok('atravesada no cabe, y lo dice', (await p.getAttribute('#plano-svg', 'data-cabe')) === 'false'
+  && await p.$eval('[data-conc="cabe"]', li => li.classList.contains('aviso')));
+ok('el chip también', (await p.textContent('[data-planta="parcela"]')).includes('no cabe'));
+for (let i = 0; i < 3; i++) await p.click('[data-par-girar]');
+ok('cuatro giros, vuelta a donde estaba', (await p.getAttribute('#plano-svg', 'data-giro')) === '3');
+await p.fill('[data-par="desdeCalle"]', '6');
+await p.dispatchEvent('[data-par="desdeCalle"]', 'change');
+await p.waitForTimeout(100);
+ok('se puede mover hacia el fondo', (await p.textContent('[data-conc="cabe"]')).includes('a 6 m de la calle'));
+const ancho = await p.$eval('#plano-panel', el => el.scrollWidth - el.clientWidth);
+ok('el panel no se sale a lo ancho en 390 px', ancho <= 1, String(ancho));
+
+// el norte del plano, el de verdad
+await p.click('[data-planta="baja"]');
+const rot = await p.$eval('#plano-svg .norte', g => g.getAttribute('transform'));
+ok('el norte del plano es el de la parcela', rot.includes('rotate(-210)'), rot);
+const rumbos = await p.$$eval('#plano-svg .rumbo-plano', n => n.map(x => x.textContent));
+ok('y cada lado de la casa dice hacia dónde mira', rumbos.join(' ') === 'ESE NNE ONO SSO', rumbos.join(' '));
+await p.screenshot({ path: `${OUT}/casa-plano-norte.png` });
+
+// energía: la teja solar mira a donde dice la parcela
+await p.click('[data-view="energia"]');
+await p.click('#energia [data-sec="tejado"] > summary');
+ok('Energía orienta la teja con la parcela', (await p.textContent('[data-verify="orientacion-parcela"]')).includes('60° al este'),
+  await p.textContent('[data-verify="orientacion-parcela"]'));
+await p.click('[data-orient] [data-v="mano"]');
+await p.waitForTimeout(100);
+ok('a mano, vuelve el número', (await p.inputValue('[data-e="solar.orientacion"]')) === '-60');
+
+// todo sigue ahí al recargar
+await p.waitForTimeout(600);
+const guardado = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
+ok('se guardan las decisiones de la parcela', guardado.parcela.giro === 3 && guardado.parcela.desdeCalle === 6
+  && guardado.parcela.orientarTejado === false && guardado.parcela.catastro.vertices.length === 4);
+
+// volver a los valores de partida no borra la forma de la parcela
+await p.click('[data-view="resumen"]');
+await p.click('#reiniciar');
+await p.waitForTimeout(700);
+const tras = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1') || 'null'));
+ok('al volver a lo de partida, la parcela se queda (sin tus decisiones)', tras?.parcela?.catastro?.vertices?.length === 4 && tras.parcela.giro === undefined);
+
+ok('sin errores en la consola', errs.length === 0, errs.join(' | '));
+await b.close();
+process.exit(errs.length ? 1 : 0);

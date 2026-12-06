@@ -74,6 +74,10 @@ export function mezclar(guardado) {
   delete s.cantidades.tejaSolar;
   delete s.cantidades.cargadores;
   if ((guardado.version || 1) < 2) delete s.precios.inversor;
+  // La parcela (su forma, del Catastro, y dónde va la casa) solo existe si la hay:
+  // sin valor de partida, lo que llegue de GitHub no choca con nada al fundir.
+  if (guardado.parcela && typeof guardado.parcela === 'object' && !Array.isArray(guardado.parcela))
+    s.parcela = guardado.parcela;
   s.pasos = { ...base.pasos };
   for (const [id, v] of Object.entries(guardado.pasos || {})) if (s.pasos[id]) s.pasos[id] = { ...s.pasos[id], ...v };
   return s;

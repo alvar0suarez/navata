@@ -3,6 +3,7 @@
 // dos den lo mismo. Funciones puras: se prueban en test/casa.test.mjs.
 
 import { PARTIDAS, CALIDADES, GRUPOS, NORMATIVA } from './modelo.js';
+import { tieneParcela, geometria, colocar, tejadoSolar, parcelaDe } from './parcela.js';
 
 const E = [0, 1, 2]; // escenarios: recomendada, contenida, alta
 const suma = a => a.reduce((t, v) => t + v, 0);
@@ -33,15 +34,32 @@ export function superficies(s) {
   };
 }
 
-/** Caja que ocupan las estancias de unas plantas, con el muro de fachada. */
+/** Caja que ocupan las estancias de unas plantas, con el muro de fachada; x0 e y0, su esquina en el plano. */
 export function huella(s, ids = ['baja', 'alta']) {
   const est = s.plano.plantas.filter(p => ids.includes(p.id)).flatMap(p => p.estancias);
-  if (!est.length) return { largo: 0, ancho: 0, area: 0 };
+  if (!est.length) return { largo: 0, ancho: 0, area: 0, x0: 0, y0: 0 };
   const x0 = Math.min(...est.map(e => e.x)), x1 = Math.max(...est.map(e => e.x + e.w));
   const y0 = Math.min(...est.map(e => e.y)), y1 = Math.max(...est.map(e => e.y + e.h));
-  const m = 2 * (s.normativa?.muro ?? NORMATIVA.muro);
-  const largo = r2(x1 - x0 + m), ancho = r2(y1 - y0 + m);
-  return { largo, ancho, area: r2(largo * ancho) };
+  const muro = s.normativa?.muro ?? NORMATIVA.muro;
+  const largo = r2(x1 - x0 + 2 * muro), ancho = r2(y1 - y0 + 2 * muro);
+  return { largo, ancho, area: r2(largo * ancho), x0: r2(x0 - muro), y0: r2(y0 - muro) };
+}
+
+/**
+ * La casa en su parcela, si el proyecto trae la forma de la parcela (del
+ * Catastro): geometría, colocación y tejado. Sin parcela, null.
+ */
+export function enParcela(s) {
+  if (!tieneParcela(s) || !s.plano.plantas.some(p => p.id !== 'sotano' && p.estancias.length)) return null;
+  const g = geometria(s.parcela.catastro);
+  const c = colocar(s, g, huella(s), { ...NORMATIVA, ...(s.normativa || {}) });
+  return { g, c, t: tejadoSolar(s, c) };
+}
+
+/** Hacia dónde mira la teja solar (grados desde el sur, + al oeste): de la parcela o la de Energía. */
+export function orientacionSolar(s) {
+  const p = parcelaDe(s).orientarTejado ? enParcela(s) : null;
+  return p ? Math.round(p.t.desdeSur) : s.energia.solar.orientacion;
 }
 
 /** Comprobaciones de normativa y de diseño. Cada una: {id, ok, texto, nivel}. */
@@ -128,8 +146,10 @@ export function faldon(s) {
   const so = s.energia.solar;
   const h = huella(s);
   const incl = Math.min(70, Math.max(0, so.inclinacion)) * Math.PI / 180;
-  const fondo = h.ancho * so.faldon + so.alero;
-  const largo = h.largo + 2 * so.alero;
+  // Con la parcela, la cumbrera puede ir a lo ancho: el faldón cubre entonces el largo.
+  const ancho = enParcela(s)?.t.cumbrera === 'corta';
+  const fondo = (ancho ? h.largo : h.ancho) * so.faldon + so.alero;
+  const largo = (ancho ? h.ancho : h.largo) + 2 * so.alero;
   const inclinado = fondo / Math.cos(incl);
   const area = largo * inclinado;
   return { largo: r2(largo), fondo: r2(fondo), inclinado: r2(inclinado), area: r2(area), util: r2(area * so.aprovechable) };
