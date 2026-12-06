@@ -177,6 +177,28 @@ s = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
 ok('la nota de la distribución se guarda', s.plano.nota === 'El dormitorio de abajo, más grande');
 await p.screenshot({ path: `${OUT}/casa-reglas.png` });
 
+// ── con tu levantamiento, la casa sobre el terreno de verdad ──
+await p.click('[data-planta="3d"]');
+await p.waitForSelector('#plano-3d[data-listo="1"]', { timeout: 60000 });
+ok('sin levantamiento, el suelo es llano', (await ds()).relieve === '0');
+await p.evaluate(async () => {
+  const m = await import('./assets/js/libreta.js');
+  localStorage.setItem('navata.project.v1', JSON.stringify(m.proyectoDeLibreta()));
+});
+await p.waitForTimeout(700);
+await p.reload({ waitUntil: 'networkidle' });
+await p.click('[data-view="plano"]');
+await p.click('[data-planta="3d"]');
+await p.waitForSelector('#plano-3d[data-listo="1"]', { timeout: 60000 });
+await p.waitForFunction(() => +document.querySelector('#plano-3d').dataset.pintado > 0, null, { timeout: 60000 });
+ok('con tu levantamiento, la casa apoya en el terreno de verdad', (await ds()).relieve === '1');
+await p.click('[data-v3-vista="jardin"]');
+await p.waitForTimeout(1200);
+await p.screenshot({ path: `${OUT}/casa-3d-terreno.png` });
+await p.click('[data-v3-vista="cancela"]');
+await p.waitForTimeout(1200);
+await p.screenshot({ path: `${OUT}/casa-3d-terreno-cancela.png` });
+
 ok('sin errores en la consola', errs.length === 0, errs.join(' | '));
 await b.close();
 process.exit(errs.length ? 1 : 0);
