@@ -118,6 +118,18 @@ function tablaMeses(en) {
 
 // ══════════════════ LA PANTALLA ══════════════════
 
+/** Hacia dónde mira la teja solar: de la parcela (con su plano) o a mano. */
+function orientacionHTML(s, en) {
+  const o = en.orientacion;
+  const lado = g => `${Math.abs(Math.round(g))}° ${g >= 0 ? 'al oeste' : 'al este'} del sur`;
+  const seg = o.hayParcela ? `<div class="seg seg-mini" data-orient>
+      <button data-v="parcela" class="${o.tejado ? 'on' : ''}">De la parcela</button>
+      <button data-v="mano" class="${o.tejado ? '' : 'on'}">A mano</button></div>` : '';
+  if (o.tejado) return `${seg}<p class="hint" data-verify="orientacion-parcela">Mira al ${esc(o.tejado.rumbo)}, ${lado(o.tejado.desdeSur)}:
+    sale de cómo está la casa en la parcela, con la cumbrera ${o.tejado.cumbrera === 'larga' ? 'a lo largo' : 'a lo ancho'}. Se cambia en Plano › Parcela.</p>`;
+  return `${seg}<p class="hint">Orientación: 0 es el sur; positivo, hacia el oeste.${o.hayParcela ? '' : ' Con la forma de tu parcela en tus datos, sale sola de cómo esté la casa.'}</p>`;
+}
+
 export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
   let elegido = null;
   const abiertos = new Set();
@@ -145,12 +157,13 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
         <button data-v="auto" class="${E.solar.area == null ? 'on' : ''}">Todo el faldón · ${fmtN(f.util)} m²</button>
         <button data-v="mano" class="${E.solar.area != null ? 'on' : ''}">A mano</button></div>
       ${E.solar.area != null ? `<div class="row3">${num(s, 'solar.area', 'Teja solar', { ud: 'm²' })}</div>` : ''}
-      <p class="hint">El faldón sur sale del plano: ${dec(f.largo)} m de largo × ${dec(f.inclinado)} m en inclinado (${fmtN(f.area)} m²);
+      <p class="hint">El faldón de la teja solar sale del plano: ${dec(f.largo)} m de largo × ${dec(f.inclinado)} m en inclinado (${fmtN(f.area)} m²);
         con el ${pc(E.solar.aprovechable)} aprovechable, ${fmtN(f.util)} m².</p>
+      ${orientacionHTML(s, en)}
       <div class="row3">${num(s, 'solar.inclinacion', 'Inclinación', { ud: '°', max: 70 })}
-        ${num(s, 'solar.orientacion', 'Orientación', { ud: '° desde el sur', min: -90, max: 90 })}
+        ${en.orientacion.tejado ? '' : num(s, 'solar.orientacion', 'Orientación', { ud: '° desde el sur', min: -90, max: 90 })}
         ${num(s, 'solar.inversor', 'Inversor', { ud: 'kW' })}</div>
-      <p class="hint">Orientación: 0 es el sur; positivo, hacia el oeste. El fondo de tu parcela mira a unos 32° al oeste del sur.</p>
+      <p class="hint">Inclinación: la ordenanza pide faldones de 20 a 45°.</p>
       ${fino('tejado-mas', 'Más ajustes del tejado', `
         <div class="row3">${num(s, 'solar.faldon', 'Fondo que cubre el faldón', { pct: true, ud: '%', max: 100 })}
           ${num(s, 'solar.alero', 'Alero', { ud: 'm' })}${num(s, 'solar.aprovechable', 'Aprovechable', { pct: true, ud: '%', max: 100 })}</div>
@@ -306,6 +319,13 @@ export function crearVistaEnergia(el, { estado, resultado, cambiar, toast }) {
       const v = b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v;
       if (leer(estado().energia, ruta) === v) return;
       cambiar(s => poner(s.energia, ruta, v));
+    } else if ('orient' in cont.dataset) {
+      const auto = b.dataset.v === 'parcela';
+      cambiar(s => {
+        s.parcela = { ...(s.parcela || {}), orientarTejado: auto };
+        // Al pasar a mano se parte de lo que daba la parcela, no de un número viejo.
+        if (!auto) s.energia.solar.orientacion = resultado().orientacion.grados;
+      });
     } else if ('area' in cont.dataset) {
       cambiar(s => {
         s.energia.solar.area = b.dataset.v === 'auto' ? null : Math.round(resultado().faldon.util);

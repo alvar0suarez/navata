@@ -4,11 +4,13 @@
 import { $, $$, toast, download, debounce, esc, today, uid } from '../util.js';
 import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './modelo.js';
 import { NIVELES, DECISIONES, IDEA_ESCENARIO, ORDEN, ORDENANZA } from './explicaciones.js';
-import { presupuesto, comprobaciones, costeCalidad, areaEstancia, fmtEur, fmtN } from './calculo.js';
+import { presupuesto, comprobaciones, costeCalidad, areaEstancia, enParcela, fmtEur, fmtN } from './calculo.js';
 import { cargar, guardar, estadoInicial, aJSON, deJSON, mezclar } from './estado.js';
 import { crearPlano } from './plano.js';
 import { energia } from './energia.js';
 import { crearVistaEnergia } from './energia-vista.js';
+import { crearVistaParcela } from './parcela-vista.js';
+import { rumboLargo } from './parcela.js';
 import { enApk } from '../nativo.js';
 import { vigilarApk, comprobarApk } from '../actualizacion.js';
 import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
@@ -309,7 +311,10 @@ $('#resumen').addEventListener('click', ev => {
     download(`casa-navata-${today()}.json`, aJSON(s), 'application/json');
   } else if (ev.target.id === 'reiniciar') {
     if (!confirm('¿Volver a los valores de partida? Se pierden tus cambios de plano, precios, calidades y pasos.')) return;
-    s = estadoInicial(); seleccion = null; recalcular(); pintar();
+    const cat = s.parcela?.catastro;
+    s = estadoInicial(); seleccion = null;
+    if (cat) s.parcela = { catastro: cat }; // la forma de la parcela es un dato, no una decisión
+    recalcular(); pintar();
     toast('Proyecto de partida');
   }
 });
@@ -612,6 +617,9 @@ const plano = crearPlano($('#plano-svg'), {
   estado: () => s,
   planta: () => planta,
   seleccion: () => seleccion,
+  // Con la parcela, el norte de verdad: hacia dónde apunta el eje y del plano.
+  norte: () => enParcela(s)?.c.phi ?? null,
+  fachadas: () => enParcela(s)?.c.fachadas.map(f => f.rumbo) ?? null,
   alElegir: id => { seleccion = id; plano.pintar(); pintarPanel(); },
   alMover: fin => {
     r = presupuesto(s);
@@ -622,14 +630,28 @@ const plano = crearPlano($('#plano-svg'), {
 });
 
 function pintarChips() {
+  const ep = enParcela(s);
   $('#plantas').innerHTML = s.plano.plantas.map(p => {
     const u = p.estancias.filter(e => e.tipo !== 'hueco').reduce((t, e) => t + areaEstancia(e), 0);
-    return `<button class="chip${p.id === planta ? ' on' : ''}" data-planta="${p.id}">${esc(p.nombre)}<small>${fmtN(u, 1)} m²</small></button>`;
-  }).join('');
+    const corto = p.nombre.replace(/^Planta (\w)/, (_, l) => l.toUpperCase()); // «Baja», «Alta»: caben las cuatro
+    return `<button class="chip${p.id === planta ? ' on' : ''}" data-planta="${p.id}">${esc(corto)}<small>${fmtN(u)} m²</small></button>`;
+  }).join('') + `<button class="chip${planta === 'parcela' ? ' on' : ''}" data-planta="parcela">Parcela<small>${ep
+    ? (ep.c.cabe ? 'cabe' : 'no cabe') : 'sin datos'}</small></button>`;
 }
+
+// La parcela: la casa en su sitio, con el norte arriba. Comparte lienzo y panel con el plano.
+const vistaParcela = crearVistaParcela({
+  svg: $('#plano-svg'), panel: $('#plano-panel'), estado: () => s,
+  cambiar: fn => { fn(s); recalcular(); pintarPlano(); },
+});
 
 function pintarPlano() {
   pintarChips();
+  const esParcela = planta === 'parcela';
+  $('#girar').hidden = esParcela;
+  $('#plano-svg').classList.toggle('es-parcela', esParcela);
+  if (esParcela) { vistaParcela.pintar(); return; }
+  delete $('#plano-svg').dataset.verify;
   plano.pintar();
   pintarPanel();
 }
@@ -639,16 +661,17 @@ function pintarPanel() {
   const e = estanciaElegida();
   if (e) {
     const med = (k, lbl) => `<label>${lbl}<input type="number" step="0.1" inputmode="decimal" data-est="${k}" value="${e[k]}"></label>`;
+    const f0 = enParcela(s)?.c.fachadas[0]; // la fachada y = 0, si se sabe hacia dónde mira
     $('#plano-panel').innerHTML = `
       <div class="ed-fila"><input type="text" data-est="nombre" value="${esc(e.nombre)}" aria-label="Nombre">
         <span class="badge big" id="est-area">${e.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(e), 1) + ' m²'}</span></div>
-      <div class="ed-medidas">${med('w', 'Largo (m)')}${med('h', 'Fondo (m)')}${med('x', 'Desde extremo')}${med('y', 'Desde sur')}</div>
+      <div class="ed-medidas">${med('w', 'Largo (m)')}${med('h', 'Fondo (m)')}${med('x', 'Desde extremo')}${med('y', `Desde ${f0 ? f0.rumbo : 'sur'}`)}</div>
       <div class="ed-fila">
         <select data-est="tipo" aria-label="Tipo">${Object.entries(TIPOS).map(([k, v]) =>
           `<option value="${k}"${k === e.tipo ? ' selected' : ''}>${v}</option>`).join('')}</select>
         <button id="est-dup">Duplicar</button><button class="danger" id="est-del">Borrar</button><button id="est-ok" class="primary">Listo</button>
       </div>
-      <p class="hint">Largo: a lo largo de la casa. Fondo: de la fachada sur hacia el norte. Arrastra la estancia o el círculo blanco de su esquina.</p>`;
+      <p class="hint">Largo: a lo largo de la casa. Fondo: desde la fachada ${f0 ? `que mira al ${rumboLargo(f0.acimut)}` : 'sur'} hacia la de enfrente. Arrastra la estancia o el círculo blanco de su esquina.</p>`;
     return;
   }
   const est = p.estancias;
@@ -686,9 +709,10 @@ $('#plantas').addEventListener('click', ev => {
   planta = b.dataset.planta; seleccion = null;
   pintarPlano();
 });
-$('#girar').addEventListener('click', () => plano.girar());
+$('#girar').addEventListener('click', () => { if (planta !== 'parcela') plano.girar(); });
 $('#ampliar').addEventListener('click', ev => {
   const on = plano.ampliar();
+  if (planta === 'parcela') vistaParcela.pintarDibujo();
   ev.currentTarget.classList.toggle('on', on);
   toast(on ? 'Ampliado: desliza fuera de las estancias para moverte' : 'Dibujo entero');
 });

@@ -3,7 +3,8 @@
 // Toca una estancia para elegirla, arrástrala para moverla y tira del círculo
 // de su esquina para cambiar el tamaño. Todo se ajusta a 10 cm.
 // En el móvil en vertical, el largo de la casa va de arriba abajo y la fachada
-// sur queda a la izquierda; en pantallas anchas, el sur queda abajo.
+// y = 0 queda a la izquierda; en pantallas anchas, abajo. La flecha del norte es
+// la de verdad si el proyecto trae la parcela (Plano › Parcela).
 // Por defecto el dibujo entero cabe en pantalla; «ampliar» lo agranda y se
 // desplaza con el dedo fuera de las estancias.
 
@@ -116,9 +117,23 @@ export function crearPlano(svg, o) {
       h += `<circle class="asa" data-asa="${se.id}" cx="${ax}" cy="${ay}" r="0.42"/>`;
     }
 
-    // norte: la fachada sur es y = 0
-    const n = V ? { x: W - 0.9, y: 0.9, rot: 90 } : { x: W - 0.9, y: 0.9, rot: 0 };
+    // Con la parcela, hacia dónde mira cada lado de la casa, en el margen.
+    const fach = o.fachadas?.();
+    if (fach) {
+      const xm = (lim.X0 + lim.X1) / 2, ym = (lim.Y0 + lim.Y1) / 2;
+      const sitio = [[xm, lim.Y0 + 0.4], [lim.X1 - 0.4, ym], [xm, lim.Y1 - 0.4], [lim.X0 + 0.4, ym]];
+      sitio.forEach(([x, y], i) => {
+        const q = rect({ x, y, w: 0, h: 0 });
+        h += `<text class="rumbo-plano" data-rumbo="${i}" x="${r2(q.x)}" y="${r2(q.y)}">${esc(fach[i])}</text>`;
+      });
+    }
+
+    // Norte: sin parcela, se supone que la fachada y = 0 mira al sur. Con la parcela,
+    // φ es el acimut del eje y del plano: el norte queda φ grados a su izquierda.
+    const phi = o.norte?.() ?? 0;
+    const n = { x: W - 0.9, y: 0.9, rot: Math.round(((V ? 90 : 0) - phi) * 10) / 10 };
     h += `<g class="norte" transform="translate(${n.x} ${n.y}) rotate(${n.rot})">
+      <circle class="norte-fondo" r="0.72"/>
       <path d="M0 -0.55 L0.28 0.3 L0 0.15 L-0.28 0.3 Z"/>
       <text x="0" y="-0.7" transform="rotate(${-n.rot} 0 -0.7)">N</text></g>`;
 
