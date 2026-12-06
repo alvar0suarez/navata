@@ -12,6 +12,8 @@ import { energia } from './energia.js';
 import { crearVistaEnergia } from './energia-vista.js';
 import { crearVistaParcela } from './parcela-vista.js';
 import { rumboLargo } from './parcela.js';
+import { volumenDe } from './volumen.js';
+import { patronesDe, deseosDe } from './patrones.js';
 import { enApk } from '../nativo.js';
 import { vigilarApk, comprobarApk } from '../actualizacion.js';
 import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
@@ -28,6 +30,8 @@ let seleccion = null;      // estancia elegida en el plano
 let abierta = null;        // partida abierta en el presupuesto
 let ofertaVista = 0;       // la oferta que se compara en el resumen
 let panelAbierto = false;  // lista de estancias desplegada
+let vista3d = null;        // la casa en 3D: se carga al abrirla (three.js pesa)
+let cargando3d = null;
 const pasosAbiertos = new Set();
 // Desplegables que sobreviven al repintado: se leen del DOM justo antes de pintar
 // (el evento «toggle» llega tarde, después de repintar, y los cerraría).
@@ -674,7 +678,8 @@ function pintarChips() {
     const corto = p.nombre.replace(/^Planta (\w)/, (_, l) => l.toUpperCase()); // «Baja», «Alta»: caben las cuatro
     return `<button class="chip${p.id === planta ? ' on' : ''}" data-planta="${p.id}">${esc(corto)}<small>${fmtN(u)} m²</small></button>`;
   }).join('') + `<button class="chip${planta === 'parcela' ? ' on' : ''}" data-planta="parcela">Parcela<small>${ep
-    ? (ep.c.cabe ? 'cabe' : 'no cabe') : 'sin datos'}</small></button>`;
+    ? (ep.c.cabe ? 'cabe' : 'no cabe') : 'sin datos'}</small></button>`
+    + `<button class="chip${planta === '3d' ? ' on' : ''}" data-planta="3d">3D<small>${ep ? 'en su sitio' : 'sin datos'}</small></button>`;
 }
 
 // La parcela: la casa en su sitio, con el norte arriba. Comparte lienzo y panel con el plano.
@@ -687,13 +692,57 @@ const vistaParcela = crearVistaParcela({
 
 function pintarPlano() {
   pintarChips();
-  const esParcela = planta === 'parcela';
-  $('#girar').hidden = esParcela;
+  const esParcela = planta === 'parcela', es3d = planta === '3d';
+  $('#girar').hidden = esParcela || es3d;
+  $('#plano-svg').hidden = es3d;
+  $('#plano-3d').hidden = !es3d;
   $('#plano-svg').classList.toggle('es-parcela', esParcela);
+  if (!es3d) { vista3d?.activar(false); $('.plano-wrap').classList.remove('v3-grande'); }
+  if (es3d) { abrir3d(); return; }
   if (esParcela) { vistaParcela.pintar(); return; }
   delete $('#plano-svg').dataset.verify;
   plano.pintar();
   pintarPanel();
+}
+
+// La casa en 3D, en su parcela: se carga la primera vez que se abre.
+async function abrir3d() {
+  if (!vista3d) {
+    $('#plano-panel').innerHTML = '<p class="hint">Cargando el 3D…</p>';
+    try {
+      const { crearVista3d } = await (cargando3d ??= import('./vista3d.js'));
+      vista3d ??= crearVista3d({
+        contenedor: $('#plano-3d'), panel: $('#plano-panel'), estado: () => s, toast,
+        cambiar: fn => { fn(s); recalcular(); if (planta === '3d') vista3d.pintar(); },
+        guardarFoto: async (nombre, blob) => { download(nombre, blob, 'image/jpeg'); if (!enApk()) toast('Foto descargada'); return false; },
+      });
+    } catch (e) {
+      cargando3d = null;
+      $('#plano-panel').innerHTML = `<p class="hint">No se pudo cargar el 3D: ${esc(e.message || e)}</p>`;
+      return;
+    }
+  }
+  if (planta !== '3d' || vista !== 'plano') return;
+  vista3d.pintar();
+  vista3d.activar(!document.hidden);
+}
+
+/** Las reglas que se comprueban solas y lo que pides con tus palabras (lo lee Claude). */
+function patronesHTML() {
+  const ps = patronesDe(s, volumenDe(s, enParcela(s)));
+  const bien = ps.filter(x => x.cumple).length;
+  const des = deseosDe(s);
+  const marca = x => (x.cumple ? '✓' : x.cumple === false ? '✗' : '?');
+  return `<details class="exp" data-exp="patrones"${abierto('patrones')} data-verify="patrones">
+    <summary>Cómo se vive la casa · ${bien} de ${ps.length} reglas${des.length ? ` · ${des.length} deseo${des.length > 1 ? 's' : ''} tuyo${des.length > 1 ? 's' : ''}` : ''}</summary>
+    <ul class="patrones">${ps.map(x => `<li class="${x.cumple ? 'ok' : x.cumple === false ? 'mal' : 'nose'}" data-patron="${x.id}">
+      <b><i>${marca(x)}</i> ${esc(x.titulo)}</b><span>${esc(x.texto)}</span></li>`).join('')}</ul>
+    <h4 class="deseos-t">Lo que quieres de la casa <small>· lo lee Claude cuando le escribes</small></h4>
+    <ul class="deseos">${des.map(d => `<li data-deseo="${esc(d.id)}"><span>${esc(d.texto)}</span>
+      <button class="ghost" data-deseo-quitar="${esc(d.id)}" aria-label="Quitar">✕</button></li>`).join('')}</ul>
+    <div class="ed-fila"><input type="text" data-deseo-nuevo placeholder="Ej.: desde la cocina, ver la entrada" aria-label="Lo que quieres de la casa">
+      <button data-deseo-add>Añadir</button></div>
+  </details>`;
 }
 
 function pintarPanel() {
@@ -724,6 +773,7 @@ function pintarPanel() {
     <div class="pp-top"><b>${esc(p.nombre)}</b><span>${fmtN(util, 1)} m² útiles</span></div>
     ${lims.length ? `<div class="mini-barras">${lims.map(barra).join('')}</div>` : ''}
     ${avisos.length ? `<ul class="avisos">${avisos.map(a => `<li>${esc(a.texto)}</li>`).join('')}</ul>` : ''}
+    ${planta === 'sotano' ? '' : patronesHTML()}
     <details${panelAbierto ? ' open' : ''} id="pp-estancias"><summary>Estancias (${est.length}) · toca una en el dibujo para moverla</summary>
       <div class="list">${est.map(x => `<div class="list-item" data-elegir="${x.id}">
         <span class="dot t-${x.tipo}"></span>
@@ -753,12 +803,12 @@ function distribucionesHTML() {
     <div class="dist on" data-dist-actual>
       <label class="dist-nombre">En uso<input type="text" data-dist-nombre value="${esc(s.plano.nombre || '')}" placeholder="Ponle nombre"></label>
       <p class="hint">${lineaPlano(resumenPlano(s, s.plano))}${s.plano.autor ? ` · de ${esc(s.plano.autor)}` : ''}${fecha(s.plano.fecha)}</p>
-      ${s.plano.nota ? `<p class="hint">${esc(s.plano.nota)}</p>` : ''}
+      <textarea class="dist-nota" data-dist-nota rows="2" placeholder="Qué te gusta y qué cambiarías (lo lee Claude)">${esc(s.plano.nota || '')}</textarea>
     </div>
     ${guardadas.map(d => `<div class="dist" data-dist="${esc(d.id)}">
       <div class="dist-cab"><b>${esc(d.nombre || 'Sin nombre')}</b><span class="hint">${d.autor ? esc(d.autor) : ''}${fecha(d.fecha)}</span></div>
       <p class="hint">${lineaPlano(resumenPlano(s, d.plano))}</p>
-      ${d.nota ? `<p class="hint">${esc(d.nota)}</p>` : ''}
+      <textarea class="dist-nota" data-dist-nota-de="${esc(d.id)}" rows="2" placeholder="Notas de esta distribución">${esc(d.nota || '')}</textarea>
       <div class="btn-row"><button class="primary" data-dist-usar="${esc(d.id)}">Usar esta</button>
         <button class="ghost danger" data-dist-borrar="${esc(d.id)}">Borrar</button></div>
     </div>`).join('')}
@@ -785,6 +835,11 @@ $('#plantas').addEventListener('click', ev => {
 });
 $('#girar').addEventListener('click', () => { if (planta !== 'parcela') plano.girar(); });
 $('#ampliar').addEventListener('click', ev => {
+  if (planta === '3d') { // en el 3D, «ampliar» quita el panel de abajo: más casa en la pantalla
+    const on = $('.plano-wrap').classList.toggle('v3-grande');
+    ev.currentTarget.classList.toggle('on', on);
+    return;
+  }
   const on = plano.ampliar();
   if (planta === 'parcela') vistaParcela.pintarDibujo();
   ev.currentTarget.classList.toggle('on', on);
@@ -795,7 +850,17 @@ $('#plano-panel').addEventListener('toggle', ev => {
 }, true);
 
 $('#plano-panel').addEventListener('click', ev => {
+  if (planta === '3d') return; // el panel del 3D lo atiende vista3d.js
   const t = ev.target;
+  if (t.closest('[data-deseo-add]')) { anadirDeseo(); return; }
+  if (t.closest('[data-deseo-quitar]')) {
+    const id = t.closest('[data-deseo-quitar]').dataset.deseoQuitar;
+    const d = deseosDe(s).find(x => x.id === id);
+    if (!d || !confirm(`¿Quitar «${d.texto}»?`)) return;
+    s.deseos = deseosDe(s).filter(x => x.id !== id);
+    recalcular(); pintarPanel();
+    return;
+  }
   const li = t.closest('[data-elegir]');
   if (li) { seleccion = li.dataset.elegir; plano.pintar(); pintarPanel(); return; }
   const p = plantaActual();
@@ -841,7 +906,27 @@ $('#plano-panel').addEventListener('click', ev => {
   }
 });
 
+function anadirDeseo() {
+  const i = $('[data-deseo-nuevo]');
+  const texto = i?.value.trim();
+  if (!texto) { i?.focus(); return; }
+  s.deseos = [...deseosDe(s), { id: uid(), texto, fecha: today(), autor: 'Álvaro' }];
+  recalcular(); pintarPanel();
+  toast('Apuntado: lo leo cuando me escribas');
+}
+$('#plano-panel').addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target.matches('[data-deseo-nuevo]')) { ev.preventDefault(); anadirDeseo(); }
+});
+
 $('#plano-panel').addEventListener('change', ev => {
+  if (planta === '3d') return;
+  if ('distNota' in ev.target.dataset || 'distNotaDe' in ev.target.dataset) {
+    const v = ev.target.value.trim();
+    const d = 'distNota' in ev.target.dataset ? s.plano : distribucionesDe(s).find(x => x.id === ev.target.dataset.distNotaDe);
+    if (!d) return;
+    if (v) d.nota = v; else delete d.nota;
+    recalcular(); return;
+  }
   if ('distNombre' in ev.target.dataset) {
     const v = ev.target.value.trim();
     if (v) s.plano.nombre = v; else delete s.plano.nombre;
@@ -897,6 +982,7 @@ function irA(v) {
   if (pestana(v) === 'obra') obra = v;
   const cambia = vista !== v;
   vista = v;
+  if (v !== 'plano') vista3d?.activar(false);
   $$('.view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
   $$('#tabbar .tab').forEach(x => x.classList.toggle('active', x.dataset.view === pestana(v)));
   pintar();
@@ -948,6 +1034,8 @@ setTimeout(() => sincronizar(), 1200);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') sincronizar();
   else if (configPerfil().token) sincronizar();
+  // el 3D no pinta con la app en segundo plano
+  vista3d?.activar(!document.hidden && vista === 'plano' && planta === '3d');
 });
 
 pintar();
