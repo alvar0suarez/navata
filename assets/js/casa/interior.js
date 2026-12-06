@@ -5,6 +5,8 @@
 // sentido común, como en un primer tanteo de arquitecto, para poder recorrer la casa:
 //   · salón, comedor, cocina y rincones de estar, abiertos entre sí (sin tabique);
 //   · pasillo, recibidor y escalera, abiertos entre sí;
+//   · la escalera no abre puertas a un cuarto (darían a mitad de un tramo), y la volada
+//     queda abierta al salón: sus peldaños salen de la pared de enfrente;
 //   · de lo de paso a una estancia, una puerta (o un paso ancho si es de estar);
 //   · el dormitorio principal, con puerta a su vestidor y a su baño;
 //   · junto al hueco de la doble altura, barandilla si es de paso o de estar (un dormitorio, con su pared);
@@ -18,6 +20,8 @@ const r2 = v => Math.round(v * 100) / 100;
 const TOL = 0.16;
 const ABIERTAS = new Set(['salon', 'comedor', 'cocina', 'lectura', 'estancia']);
 const DE_PASO = new Set(['pasillo', 'recibidor', 'escalera']);
+const CERRADAS = new Set(['dormitorio', 'principal', 'bano', 'vestidor', 'servicio', 'despacho']);
+const volada = e => /volada|abierta/i.test(e.nombre || '');
 const PUERTA = 0.82, PASO = 1.2;
 
 /** El trozo de pared que comparten dos estancias, o null: {a, b} (puntos del plano). */
@@ -40,6 +44,11 @@ export function entreDos(a, b) {
   if (ka === 'hueco' || kb === 'hueco') {
     const otra = ka === 'hueco' ? kb : ka;
     return DE_PASO.has(otra) || ABIERTAS.has(otra) ? 'barandilla' : 'muro';
+  }
+  if (ka === 'escalera' || kb === 'escalera') {
+    const [esc, otra] = ka === 'escalera' ? [a, kb] : [b, ka];
+    if (CERRADAS.has(otra)) return 'muro';
+    if (ABIERTAS.has(otra) && volada(esc)) return 'abierto';
   }
   if (ABIERTAS.has(ka) && ABIERTAS.has(kb)) return 'abierto';
   if (DE_PASO.has(ka) && DE_PASO.has(kb)) return 'abierto';
@@ -65,7 +74,8 @@ export function tabiquesDe(estancias) {
     if (p) t.push({ tipo: entreDos(es[i], es[j]), ...p, entre: [es[i].id, es[j].id] });
   }
   const largo = x => Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1]);
-  // Que se pueda entrar en todas: se abre puerta en el tabique más largo con una ya alcanzada.
+  // Que se pueda entrar en todas: se abre puerta en el tabique más largo con una ya alcanzada
+  // (a la escalera, solo si no hay otro).
   const inicio = es.find(e => claseDe(e) === 'recibidor') || es.find(e => claseDe(e) === 'escalera') || es[0];
   const pasa = x => x.tipo !== 'muro' && x.tipo !== 'barandilla';
   const alcanzadas = () => {
@@ -86,7 +96,9 @@ export function tabiquesDe(estancias) {
     if (!fuera.length) break;
     const candidatos = t.filter(x => x.tipo === 'muro' && largo(x) >= PUERTA + 0.2 && (vistas.has(x.entre[0]) !== vistas.has(x.entre[1])));
     if (!candidatos.length) break;
-    candidatos.sort((p, q) => largo(q) - largo(p))[0].tipo = 'puerta';
+    const porId = new Map(es.map(e => [e.id, e]));
+    const deEscalera = x => (x.entre.some(id => claseDe(porId.get(id)) === 'escalera') ? 1 : 0);
+    candidatos.sort((p, q) => deEscalera(p) - deEscalera(q) || largo(q) - largo(p))[0].tipo = 'puerta';
     vistas = alcanzadas();
   }
   for (const x of t) {
@@ -104,14 +116,15 @@ export function tabiquesDe(estancias) {
 
 /**
  * Los peldaños de una escalera que sube `alto` m dentro de su estancia: en U si cabe (dos
- * tramos de ida y vuelta con meseta al fondo), si no, recta. [{x, y, w, d, z1}] (plano).
+ * tramos de ida y vuelta con meseta al fondo), si no, recta. Empieza por el lado de x (o y)
+ * menor; `alReves`, por el otro. [{x, y, w, d, z1}] (plano).
  */
-export function peldanosDe(e, z0, alto) {
+export function peldanosDe(e, z0, alto, alReves = false) {
   const n = Math.max(2, Math.round(alto / 0.175));
   const tabica = alto / n;
   const largoX = e.w >= e.h;
   const L = largoX ? e.w : e.h, D = largoX ? e.h : e.w;
-  const P = (u, v) => (largoX ? [e.x + u, e.y + v] : [e.x + v, e.y + u]);
+  const P = (u, v) => { const w = alReves ? L - u : u; return largoX ? [e.x + w, e.y + v] : [e.x + v, e.y + w]; };
   const out = [];
   const caja = (u0, u1, v0, v1, k) => {
     const [x0, y0] = P(Math.min(u0, u1), Math.min(v0, v1)), [x1, y1] = P(Math.max(u0, u1), Math.max(v0, v1));
