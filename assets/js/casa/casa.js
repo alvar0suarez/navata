@@ -14,6 +14,7 @@ import { crearVistaParcela } from './parcela-vista.js';
 import { rumboLargo } from './parcela.js';
 import { volumenDe } from './volumen.js';
 import { patronesDe, deseosDe } from './patrones.js';
+import { ahorroDe, alternarTarea, expedienteDe, PUEDES } from './ahorro.js';
 import { enApk } from '../nativo.js';
 import { vigilarApk, comprobarApk } from '../actualizacion.js';
 import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
@@ -607,29 +608,114 @@ $('#presupuesto').addEventListener('change', ev => {
 });
 
 // ══════════════════ PASOS ══════════════════
+// Lo que se guarda de un paso no cambia el presupuesto: se guarda y se sube, sin recalcular.
+function guardarCambio() {
+  $('#save-state').classList.add('busy');
+  guardarLuego();
+  sincronizarLuego();
+}
+
+const pc0 = v => `${Math.round(v * 100)} %`;
+const rangoEur = (a, b) => `${fmtN(Math.round(a))}-${fmtN(Math.round(b))} €`;
+const ahorroActual = () => ahorroDe(s, r, {
+  autosuficiencia: () => (s.calidades.tejaSolar === 'si' ? energiaActual().anual.autosuficiencia : null),
+});
+
+function ahorroCabecera(A) {
+  const g = A.gremios;
+  return `<div class="card ahorro" data-ahorro="${A.total}" data-ya="${A.ya}" data-por-hacer="${A.porHacer}" data-bonif="${A.bonificaciones}">
+    <h2>Lo que te ahorras haciéndolo tú</h2>
+    <div class="ahorro-total">≈ ${fmtEur(A.total)}</div>
+    <p class="hint">Con los impuestos, en el escenario «${esc(ESCENARIOS[esc_()].nombre)}». Son cifras orientativas de la zona de Madrid; cada paso dice de dónde sale la suya.</p>
+    <div class="fila"><span>Ya ahorrado</span><b>${fmtEur(A.ya)}</b></div>
+    <div class="fila"><span>Por ahorrar, en ${A.cuantos} ${A.cuantos === 1 ? 'paso' : 'pasos'}</span><b>${fmtEur(A.porHacer)}</b></div>
+    <div class="fila"><span>Bonificaciones de impuestos que pides tú</span><b>${fmtEur(A.bonificaciones)}</b></div>
+    ${A.delegado ? `<div class="fila"><span>Lo que has decidido que haga otro</span><b>${fmtEur(A.delegado)}</b></div>` : ''}
+    ${A.horas ? `<p class="hint">Lo que queda te lleva unas ${fmtN(A.horas)} h de tu tiempo: sale a unos ${fmtEur(A.porHora)} por hora.</p>` : ''}
+    <details class="gremios" data-gremios>
+      <summary>La decisión grande: llave en mano o por gremios</summary>
+      <p>Con una constructora pagas su margen: gastos generales y beneficio, un ${pc0(s.supuestos.ggbi)} de la ejecución material. Con su IVA, <b>${fmtEur(g.margen)}</b>.</p>
+      <p>Por gremios contratas tú cada oficio y ese margen no está, pero alguien tiene que coordinarlos: un gestor de obra cobra un 10-15 % de la obra, <b>${rangoEur(g.gestor[0], g.gestor[1])}</b> con IVA.</p>
+      <p>Con gestor te ahorrarías <b>${rangoEur(g.conGestor[0], g.conGestor[1])}</b>. Sin él, más, pero coordinar oficios es casi un trabajo de jornada completa durante la obra, y los retrasos y los fallos entre unos y otros los pagas tú. Además, el banco suele pedir el presupuesto de un constructor.</p>
+      <p class="hint">Con una casa industrializada, la estructura y la envolvente las monta el fabricante igual: por gremios iría el resto. No se suma arriba porque es otra forma de hacer la obra, con otro riesgo.</p>
+    </details>
+  </div>`;
+}
+
+function ahorroPasoHTML(x) {
+  if (!x) return '';
+  const est = x.estimado ? ' <small>estimado</small>' : '';
+  const cifra = x.otro
+    ? `<div class="ahorro-cifra">${x.delego ? 'Lo pagarás' : x.hecho ? 'Te ahorraste' : 'Te ahorras'} ≈ ${fmtEur(x.otro)}${est}</div>
+      <p>${esc(x.texto)}</p>
+      <p class="hint">Lo que cobraría otro: ${fmtEur(x.base)}${x.ivaPct ? ` + IVA del ${pc0(x.ivaPct)} = ${fmtEur(x.otro)}` : ', sin IVA'}. Tu tiempo: unas ${fmtN(x.horas)} h${x.porHora ? ` (≈ ${fmtEur(x.porHora)} por hora)` : ''}.</p>
+      <div class="seg seg-mini" role="group" aria-label="Quién lo hace">
+        <button data-delego="${x.id}" data-v="0" class="${x.delego ? '' : 'on'}">Lo haré yo</button>
+        <button data-delego="${x.id}" data-v="1" class="${x.delego ? 'on' : ''}">Que lo haga otro</button>
+      </div>`
+    : `<div class="ahorro-cifra nada">${x.bonificacion?.importe ? 'En honorarios, nada que ahorrar' : 'Nada que ahorrar aquí'}</div><p>${esc(x.texto)}</p>`;
+  const b = x.bonificacion;
+  const bonif = b ? `<div class="bonif${b.importe ? '' : ' nada'}" data-bonif-paso="${b.importe}">
+      <b>${b.importe ? `Bonificación que pides tú: ≈ ${fmtEur(b.importe)}` : 'Sin bonificación'}</b>${b.estimado ? ' <small>estimado</small>' : ''}
+      <p>${esc(b.texto)}</p></div>` : '';
+  return `<div class="ahorro-paso" data-ahorro-paso="${x.otro}">${cifra}${bonif}</div>`;
+}
+
+function sabemosHTML(id, ex) {
+  if (!ex) return '';
+  return `<div class="sabemos" data-sabemos="${id}">
+    <h3>Lo que sabemos${ex.actualizado ? ` <small>al ${esc(ex.actualizado)}</small>` : ''}</h3>
+    ${ex.siguiente ? `<p class="siguiente"><b>Lo siguiente:</b> ${esc(ex.siguiente)}</p>` : ''}
+    ${ex.conclusiones.length ? `<ul>${ex.conclusiones.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+    ${ex.documentos.length ? `<h3>Documentos</h3><ul class="docs">${ex.documentos.map(d => `<li>${d.enlace
+      ? `<a href="${esc(d.enlace)}" target="_blank" rel="noopener">${esc(d.nombre)}</a>` : `<span>${esc(d.nombre)}</span>`}${d.fecha || d.donde
+      ? `<small>${[d.fecha, d.donde].filter(Boolean).map(esc).join(' · ')}</small>` : ''}</li>`).join('')}</ul>` : ''}
+  </div>`;
+}
+
 function pintarPasos() {
   const todos = PASOS.flatMap(f => f.pasos);
   const hechos = todos.filter(p => s.pasos[p.id].estado === 'hecho').length;
+  const A = ahorroActual();
   $('#pasos').innerHTML = `
     <div class="card">
       <div class="fila"><span>${hechos} de ${todos.length} hechos</span></div>
       <div class="barra-fondo"><div style="width:${(hechos / todos.length * 100).toFixed(1)}%"></div></div>
-      <p class="hint">Toca el círculo para marcar: pendiente ○ → en marcha ◐ → hecho ●. Toca el título para ver el detalle y apuntar notas.</p>
+      <p class="hint">Toca el círculo para marcar: pendiente ○ → en marcha ◐ → hecho ●. Toca el título para ver cuánto te ahorras, cómo se hace, lo que sabemos y tus notas.</p>
     </div>
+    ${ahorroCabecera(A)}
     ${PASOS.map(f => `<div class="card"><h2>${esc(f.fase)}</h2>${f.pasos.map(p => {
       const st = s.pasos[p.id];
       const ab = pasosAbiertos.has(p.id);
-      return `<div class="paso ${st.estado}">
+      const q = QUIEN[p.id];
+      const x = A.pasos[p.id];
+      const ex = expedienteDe(s, p.id);
+      const enJuego = x && !x.hecho && !x.delego ? x.otro + (x.bonificacion?.importe || 0) : 0;
+      const marcas = ab ? '' : [
+        q && st.estado !== 'hecho' ? `<span class="badge quien-${q.lo}">${q.lo === 'tu' ? 'tú' : q.lo === 'empresa' ? 'empresa' : 'a medias'}</span>` : '',
+        enJuego > 0 ? `<span class="badge ahorra">${fmtEur(enJuego)}</span>` : '',
+        x?.hechas && st.estado !== 'hecho' ? `<span class="badge">${x.hechas}/${x.tareas.length}</span>` : '',
+        ex?.documentos.length ? `<span class="badge">📄 ${ex.documentos.length}</span>` : '',
+        st.nota ? '<span class="badge">nota</span>' : '',
+      ].filter(Boolean).join(' ');
+      return `<div class="paso ${st.estado}" data-paso-id="${p.id}">
         <button class="paso-est" data-paso="${p.id}" aria-label="Cambiar estado">${ICONO[st.estado]}</button>
         <div class="paso-main">
-          <div class="paso-tit" data-abrir="${p.id}">${esc(p.titulo)}${st.nota && !ab ? ' <span class="badge">nota</span>' : ''}${QUIEN[p.id] && !ab && st.estado !== 'hecho'
-            ? ` <span class="badge quien-${QUIEN[p.id].lo}">${QUIEN[p.id].lo === 'tu' ? 'tú' : QUIEN[p.id].lo === 'empresa' ? 'empresa' : 'a medias'}</span>` : ''}</div>
+          <div class="paso-tit" data-abrir="${p.id}">${esc(p.titulo)}${marcas ? ` ${marcas}` : ''}</div>
           ${ab ? `<p class="hint">${esc(p.detalle)}</p>
-            ${QUIEN[p.id] ? `<div class="quien" data-quien="${QUIEN[p.id].lo}">
-              <span class="badge">${QUIEN_NOMBRE[QUIEN[p.id].lo]}</span>
-              <p><b>Tú:</b> ${esc(QUIEN[p.id].tu)}</p><p><b>Empresa:</b> ${esc(QUIEN[p.id].empresa)}</p>
-              <p><b>Cuesta:</b> ${esc(QUIEN[p.id].coste)}</p></div>` : ''}
-            <textarea data-nota="${p.id}" rows="2" placeholder="Notas, fechas, contactos…">${esc(st.nota)}</textarea>` : ''}
+            ${q ? `<div class="quien" data-quien="${q.lo}">
+              <span class="badge">${PUEDES[q.lo]}</span>
+              ${x?.profesional ? `<p class="hint">${esc(x.profesional)}</p>` : ''}
+              <p><b>Tú:</b> ${esc(q.tu)}</p><p><b>Empresa:</b> ${esc(q.empresa)}</p>
+              <p><b>Cuesta:</b> ${esc(q.coste)}</p>
+              ${ahorroPasoHTML(x)}</div>` : ''}
+            ${x ? `<div class="tareas" data-tareas="${p.id}">
+              <h3>Cómo hacerlo <small>${x.hechas} de ${x.tareas.length}</small></h3>
+              ${x.tareas.map(t => `<label class="tarea${t.hecha ? ' hecha' : ''}"><input type="checkbox" data-tarea="${p.id}" value="${t.id}"${t.hecha ? ' checked' : ''}><span>${esc(t.texto)}</span></label>`).join('')}
+            </div>` : ''}
+            ${sabemosHTML(p.id, ex)}
+            <label class="notas-lbl" for="nota-${p.id}">Tus notas</label>
+            <textarea id="nota-${p.id}" data-nota="${p.id}" rows="2" placeholder="Fechas, contactos, lo que te digan…">${esc(st.nota)}</textarea>` : ''}
         </div></div>`;
     }).join('')}</div>`).join('')}`;
 }
@@ -639,7 +725,14 @@ $('#pasos').addEventListener('click', ev => {
   if (b) {
     const st = s.pasos[b.dataset.paso];
     st.estado = ESTADOS[(ESTADOS.indexOf(st.estado) + 1) % ESTADOS.length];
-    recalcular(); pintarPasos();
+    guardarCambio(); pintarPasos();
+    return;
+  }
+  const d = ev.target.closest('[data-delego]');
+  if (d) {
+    const st = s.pasos[d.dataset.delego];
+    if (d.dataset.v === '1') st.delego = true; else delete st.delego;
+    guardarCambio(); pintarPasos();
     return;
   }
   const t = ev.target.closest('[data-abrir]');
@@ -649,9 +742,16 @@ $('#pasos').addEventListener('click', ev => {
     pintarPasos();
   }
 });
+$('#pasos').addEventListener('change', ev => {
+  const c = ev.target.closest('[data-tarea]');
+  if (!c) return;
+  const id = c.dataset.tarea;
+  s.pasos[id] = alternarTarea(s.pasos[id], id, c.value);
+  guardarCambio(); pintarPasos();
+});
 $('#pasos').addEventListener('input', ev => {
   const id = ev.target.dataset.nota;
-  if (id) { s.pasos[id].nota = ev.target.value; recalcular(); }
+  if (id) { s.pasos[id].nota = ev.target.value; guardarCambio(); }
 });
 
 // ══════════════════ PLANO ══════════════════
