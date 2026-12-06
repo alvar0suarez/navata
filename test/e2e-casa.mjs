@@ -293,7 +293,7 @@ ok('guardar una versión con tu mensaje', (await nVersiones()) === v0 + 1
 ok('la última es «la de ahora»', (await p.textContent('[data-verify="versiones"] .version.actual')).includes('la de ahora'));
 await p.click('[data-version-guardar]');
 ok('sin cambios no se guarda otra', (await nVersiones()) === v0 + 1);
-const elegirB1 = async () => { await p.$eval('#pp-estancias', d => { d.open = true; }); await p.click('[data-elegir="b1"]'); };
+const elegirB1 = () => p.click('[data-verify="editor"] [data-elegir="b1"]');
 await elegirB1();
 const anchoAntes = Number(await p.inputValue('[data-est="w"]'));
 await p.fill('[data-est="w"]', String(anchoAntes + 1));
@@ -332,6 +332,45 @@ await p.screenshot({ path: `${OUT}/casa-plano-versiones.png` });
 await p.waitForTimeout(600);
 const guardadoV = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
 ok('las versiones se guardan con el proyecto', Object.keys(guardadoV.versiones || {}).length === (await nVersiones()), Object.keys(guardadoV.versiones || {}).length);
+
+// ── el editor de estancias: a la vista, añadir de un toque, ± y a otra planta ──
+await p.click('[data-planta="baja"]');
+ok('las estancias de la planta, a la vista bajo el plano', (await p.$$('[data-verify="editor"] .chip-est')).length === (await p.$$('#plano-svg .sala')).length);
+await p.click('[data-verify="editor"] [data-elegir="b5"]'); // la despensa, para hacer sitio
+await p.click('#est-del');
+await p.click('[data-anadir-abrir]');
+ok('«+ Añadir» saca lo que se puede poner de un toque', (await p.$$('[data-plantilla]')).length >= 15
+  && await p.isVisible('[data-plantilla="gimnasio"]') && await p.isVisible('[data-plantilla="bano"]'));
+await p.screenshot({ path: `${OUT}/casa-editor-anadir.png` });
+await p.click('[data-plantilla="aseo"]');
+await p.waitForSelector('[data-verify="estancia"]');
+ok('el aseo entra en el hueco libre de la casa, elegido y sin pisar nada', (await p.inputValue('[data-est="nombre"]')) === 'Aseo'
+  && !(await p.isVisible('#est-pisa')) && (await p.textContent('#toast')).includes('Añadido'));
+const medida = k => p.inputValue(`[data-est="${k}"]`).then(Number);
+const w0 = await medida('w'), x0 = await medida('x');
+await p.click('[data-tam="w"][data-d="0.1"]');
+ok('el + del largo la crece 10 cm', Math.abs((await medida('w')) - (w0 + 0.1)) < 1e-9, String(await medida('w')));
+await p.click('[data-tam="w"][data-d="-0.1"]');
+await p.click(`[data-mover="x"][data-d="-0.1"]`);
+ok('moverla 10 cm la pega a la de al lado, y lo dice', Math.abs((await medida('x')) - (x0 - 0.1)) < 1e-9
+  && await p.isVisible('#est-pisa') && /Se pisa con/.test(await p.textContent('#est-pisa')));
+await p.click('[data-mover="x"][data-d="0.1"]');
+ok('y al volver deja de pisarse', !(await p.isVisible('#est-pisa')));
+await p.screenshot({ path: `${OUT}/casa-editor-estancia.png` });
+const anchoEd = await p.$eval('#plano-panel', el => el.scrollWidth - el.clientWidth);
+ok('el editor cabe a lo ancho', anchoEd <= 1, String(anchoEd));
+await p.selectOption('[data-est-planta]', 'sotano');
+await p.waitForTimeout(100);
+ok('se lleva a otra planta, en el mismo sitio, y se va con ella', await p.$eval('[data-planta="sotano"]', b => b.classList.contains('on'))
+  && (await p.inputValue('[data-est="nombre"]')) === 'Aseo' && Math.abs((await medida('x')) - x0) < 1e-9);
+await p.click('#est-del');
+ok('y se quita', !(await p.$$eval('[data-verify="editor"] .chip-est', n => n.map(x => x.textContent))).some(t => t.includes('Aseo')));
+await p.click('[data-planta="baja"]');
+await p.click('[data-anadir-abrir]');
+await p.click('[data-plantilla="gimnasio"]');
+await p.waitForSelector('[data-verify="estancia"]');
+ok('si no cabe libre, lo dice y queda encima, para moverla', (await p.textContent('#toast')).includes('no cabe libre') && await p.isVisible('#est-pisa'));
+await p.click('#est-del');
 
 // ── obra › partidas: cambiar un precio ──
 await p.click('[data-view="obra"]');

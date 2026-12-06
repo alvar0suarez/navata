@@ -556,6 +556,8 @@ export function crearPlano(svg, o) {
       return zoom.z > 1;
     },
     zoom: () => zoom.z,
+    /** En vertical, el largo (x) va de arriba abajo y el fondo (y) de izquierda a derecha. */
+    vertical: () => esVertical(),
     medir(on = !medir) { medir = on; midiendo = null; if (on) o.alElegir?.(null); pintar(); return medir; },
     midiendo: () => medir,
     borrarMedidas() { medidas = []; o.alMedir?.(0); pintar(); },

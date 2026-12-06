@@ -25,6 +25,7 @@ import { enApk, puedeDictar, dictar } from '../nativo.js';
 import { PREPARAR, apunteDe, sePuedePreparar, preparadas, ponerNota, anadirDictado, alternarPreparar, notasDe } from './preparar.js';
 import { planMantenimiento, mantenimientoDe, calendarioMantenimiento, frecuencia, MESES } from './mantenimiento.js';
 import { vigilarApk, comprobarApk } from '../actualizacion.js';
+import { PLANTILLAS, nuevaEstancia, duplicar, cambiarTam, mover, aOtraPlanta, pisadas } from './editor.js';
 import { contexto as contextoConsultas, preguntasDe, porDestino, carta, marcarEnviada, responder, alternarIncluir,
   anadirPropia, quitarPropia, DESTINOS, DIAS_RECORDAR } from './consultas.js';
 import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
@@ -43,7 +44,7 @@ let planta = 'baja';
 let seleccion = null;      // estancia elegida en el plano
 let abierta = null;        // partida abierta en el presupuesto
 let ofertaVista = 0;       // la oferta que se compara en el resumen
-let panelAbierto = false;  // lista de estancias desplegada
+let anadirAbierto = false; // la lista de lo que se puede añadir, desplegada
 let vista3d = null;        // la casa en 3D: se carga al abrirla (three.js pesa)
 let cargando3d = null;
 const pasosAbiertos = new Set();
@@ -1402,23 +1403,63 @@ function patronesHTML() {
   </details>`;
 }
 
+/** Las estancias de la planta, a la vista: tocar una la elige; «+ Añadir» saca lo que se puede poner. */
+function editorHTML(p) {
+  if (comparando) return '';
+  const est = p.estancias;
+  return `<div class="editor" data-verify="editor">
+    <div class="ed-cab"><b>Estancias (${est.length})</b>
+      <button class="${anadirAbierto ? 'ghost' : 'primary'} mini" data-anadir-abrir aria-expanded="${anadirAbierto}">${anadirAbierto ? 'Cerrar' : '+ Añadir'}</button></div>
+    ${anadirAbierto ? `<div class="plantillas" data-verify="plantillas">${PLANTILLAS.map(t =>
+      `<button class="chip-plantilla" data-plantilla="${t.id}"><span class="dot t-${t.tipo}"></span>${esc(t.nombre)}<small>${fmtN(t.w, 1)} × ${fmtN(t.h, 1)}</small></button>`).join('')}</div>
+      <p class="hint">Se pone en el primer hueco libre de la casa, elegida: luego la mueves o la estiras.</p>` : ''}
+    <div class="chips-estancias">${est.map(x => `<button class="chip-est" data-elegir="${x.id}"><span class="dot t-${x.tipo}"></span>${esc(x.nombre)}<small>${x.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(x), 1) + ' m²'}</small></button>`).join('')}</div>
+    ${est.length ? '<p class="hint">Toca una, aquí o en el dibujo, para cambiar su nombre o su tamaño, moverla o quitarla.</p>' : ''}
+  </div>`;
+}
+
 function pintarPanel() {
   recordarAbiertos($('#plano-panel'));
   const p = plantaActual();
   const e = estanciaElegida();
   if (e) {
     const med = (k, lbl) => `<label>${lbl}<input type="number" step="0.1" inputmode="decimal" data-est="${k}" value="${e[k]}"></label>`;
-    const f0 = enParcela(s)?.c.fachadas[0]; // la fachada y = 0, si se sabe hacia dónde mira
+    const ep = enParcela(s);
+    const fa = ep?.c.fachadas; // [y = 0, x máx., y máx., x = 0]: hacia dónde mira cada lado
+    // Las flechas van hacia donde se ve en el dibujo: en vertical, el largo baja y el fondo va a la derecha.
+    const V = plano.vertical();
+    const flechas = V
+      ? [['←', 'y', -0.1], ['↑', 'x', -0.1], ['↓', 'x', 0.1], ['→', 'y', 0.1]]
+      : [['←', 'x', -0.1], ['↑', 'y', 0.1], ['↓', 'y', -0.1], ['→', 'x', 0.1]];
+    const hacia = (eje, d) => {
+      const f = !fa ? null : eje === 'x' ? (d > 0 ? fa[1] : fa[3]) : (d > 0 ? fa[2] : fa[0]);
+      return f ? `hacia el ${f.rumbo}` : '';
+    };
+    const paso = (k, lbl) => `<div class="paso-tam"><span>${lbl}</span>
+      <button class="ghost mini" data-tam="${k}" data-d="-0.1" aria-label="${lbl}: 10 cm menos">−</button>
+      <input type="number" step="0.1" inputmode="decimal" data-est="${k}" value="${e[k]}" aria-label="${lbl} (m)">
+      <button class="ghost mini" data-tam="${k}" data-d="0.1" aria-label="${lbl}: 10 cm más">+</button></div>`;
+    const choca = pisadas(p, e);
+    const otras = s.plano.plantas.filter(x => x.id !== planta);
     $('#plano-panel').innerHTML = `
-      <div class="ed-fila"><input type="text" data-est="nombre" value="${esc(e.nombre)}" aria-label="Nombre">
-        <span class="badge big" id="est-area">${e.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(e), 1) + ' m²'}</span></div>
-      <div class="ed-medidas">${med('w', 'Largo (m)')}${med('h', 'Fondo (m)')}${med('x', 'Desde extremo')}${med('y', `Desde ${f0 ? f0.rumbo : 'sur'}`)}</div>
-      <div class="ed-fila">
-        <select data-est="tipo" aria-label="Tipo">${Object.entries(TIPOS).map(([k, v]) =>
-          `<option value="${k}"${k === e.tipo ? ' selected' : ''}>${v}</option>`).join('')}</select>
-        <button id="est-dup">Duplicar</button><button class="danger" id="est-del">Borrar</button><button id="est-ok" class="primary">Listo</button>
-      </div>
-      <p class="hint">Largo: a lo largo de la casa. Fondo: desde la fachada ${f0 ? `que mira al ${rumboLargo(f0.acimut)}` : 'sur'} hacia la de enfrente. Arrastra la estancia o el círculo blanco de su esquina.</p>`;
+      <div class="editor-estancia" data-verify="estancia" data-id="${esc(e.id)}">
+        <div class="ed-fila"><input type="text" data-est="nombre" value="${esc(e.nombre)}" aria-label="Nombre">
+          <span class="badge big" id="est-area">${e.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(e), 1) + ' m²'}</span></div>
+        <div class="ed-tam">${paso('w', 'Largo')}${paso('h', 'Fondo')}</div>
+        <div class="ed-mover"><span>Mover 10 cm</span><div>
+          ${flechas.map(([f, k, d]) => `<button class="ghost mini" data-mover="${k}" data-d="${d}" aria-label="Mover 10 cm ${esc(hacia(k, d) || f)}">${f}${hacia(k, d) ? `<small>${esc(hacia(k, d).replace('hacia el ', ''))}</small>` : ''}</button>`).join('')}</div></div>
+        <p class="hint aviso-pisa" id="est-pisa"${choca.length ? '' : ' hidden'}>Se pisa con ${esc(choca.map(x => x.nombre).join(', '))}.</p>
+        <div class="ed-fila">
+          <select data-est="tipo" aria-label="Tipo">${Object.entries(TIPOS).map(([k, v]) =>
+            `<option value="${k}"${k === e.tipo ? ' selected' : ''}>${v}</option>`).join('')}</select>
+          ${otras.length ? `<select data-est-planta aria-label="Llevarla a otra planta"><option value="">Llevar a…</option>${otras.map(x =>
+            `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select>` : ''}
+        </div>
+        <div class="btn-row"><button id="est-dup">Duplicar</button><button class="danger" id="est-del">Quitar</button><button id="est-ok" class="primary">Listo</button></div>
+        <details class="exp" data-exp="posicion"${abierto('posicion')}><summary>Posición exacta</summary>
+          <div class="ed-medidas">${med('x', 'Desde el extremo 0 (m)')}${med('y', `Desde ${fa ? fa[0].rumbo : 'el sur'} (m)`)}</div></details>
+        <p class="hint">Largo: a lo largo de la casa${fa ? `, de ${fa[3].rumbo} a ${fa[1].rumbo}` : ''}. Fondo: de ${fa ? `${fa[0].rumbo} a ${fa[2].rumbo}` : 'un lado al otro'}. También se arrastra con el dedo, y el círculo blanco de su esquina la estira.</p>
+      </div>`;
     return;
   }
   const est = p.estancias;
@@ -1429,18 +1470,11 @@ function pintarPanel() {
   $('#plano-panel').innerHTML = `
     ${diferenciasHTML()}
     <div class="pp-top"><b>${esc(p.nombre)}</b><span>${fmtN(util, 1)} m² útiles</span></div>
+    ${editorHTML(p)}
     ${lims.length ? `<div class="mini-barras">${lims.map(barra).join('')}</div>` : ''}
     ${avisos.length ? `<ul class="avisos">${avisos.map(a => `<li>${esc(a.texto)}</li>`).join('')}</ul>` : ''}
     ${anchosHTML(est)}
     ${planta === 'sotano' ? '' : patronesHTML()}
-    <details${panelAbierto ? ' open' : ''} id="pp-estancias"><summary>Estancias (${est.length}) · toca una en el dibujo para moverla</summary>
-      <div class="list">${est.map(x => `<div class="list-item" data-elegir="${x.id}">
-        <span class="dot t-${x.tipo}"></span>
-        <div class="li-main"><div class="li-title">${esc(x.nombre)}</div><div class="li-sub">${fmtN(x.w, 2)} × ${fmtN(x.h, 2)} m</div></div>
-        <span class="li-z">${x.tipo === 'hueco' ? '—' : fmtN(areaEstancia(x), 1) + ' m²'}</span></div>`).join('')}</div>
-      <div class="btn-row" style="margin-top:10px"><button class="primary" id="est-add">+ Añadir estancia</button>
-        <button class="ghost" id="plano-partida">Volver al plano de partida</button></div>
-    </details>
     ${distribucionesHTML()}
     ${versionesHTML()}`;
 }
@@ -1542,7 +1576,8 @@ function distribucionesHTML() {
         <button class="ghost" data-dist-comparar="${esc(d.id)}">Comparar</button>
         <button class="ghost danger" data-dist-borrar="${esc(d.id)}">Borrar</button></div>
     </div>`).join('')}
-    <div class="btn-row"><button class="ghost" data-dist-copia>Guardar una copia de la que usas</button></div>
+    <div class="btn-row"><button class="ghost" data-dist-copia>Guardar una copia de la que usas</button>
+      <button class="ghost" id="plano-partida">Volver al plano de partida</button></div>
     <p class="hint">Cambiar de distribución no pierde nada: la que dejas se guarda aquí.</p>
   </details>`;
 }
@@ -1551,6 +1586,12 @@ function refrescarPanel() {
   const e = estanciaElegida();
   if (!e) return;
   const a = $('#est-area'); if (a) a.textContent = e.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(e), 1) + ' m²';
+  const pz = $('#est-pisa');
+  if (pz) {
+    const choca = pisadas(plantaActual(), e);
+    pz.hidden = !choca.length;
+    pz.textContent = choca.length ? `Se pisa con ${choca.map(x => x.nombre).join(', ')}.` : '';
+  }
   for (const k of ['w', 'h', 'x', 'y']) {
     const i = $(`[data-est="${k}"]`);
     if (i && document.activeElement !== i) i.value = e[k];
@@ -1645,9 +1686,6 @@ function anchosHTML(est) {
     <p class="hint">Libre: de tabique a tabique, que se come 5 cm por cada lado. La Comunidad de Madrid no tiene norma propia de habitabilidad: la referencia es la de Madrid capital (pasillos de 0,90 m) y, para ir en silla de ruedas, la del Código Técnico (1,20 m de paso y puertas de 0,80 m).</p>
   </div>`;
 }
-$('#plano-panel').addEventListener('toggle', ev => {
-  if (ev.target.id === 'pp-estancias') panelAbierto = ev.target.open;
-}, true);
 
 $('#plano-panel').addEventListener('click', ev => {
   if (planta === '3d') return; // el panel del 3D lo atiende vista3d.js
@@ -1664,25 +1702,40 @@ $('#plano-panel').addEventListener('click', ev => {
   const li = t.closest('[data-elegir]');
   if (li) { seleccion = li.dataset.elegir; plano.pintar(); pintarPanel(); return; }
   const p = plantaActual();
-  if (t.id === 'est-ok') { seleccion = null; pintarPlano(); }
-  else if (t.id === 'est-add') {
-    const x = Math.max(0, ...p.estancias.map(e => e.x + e.w));
-    const nueva = { id: uid(), nombre: 'Estancia nueva', tipo: 'estar', x: r2(x), y: 0, w: 3, h: 3 };
-    p.estancias.push(nueva);
-    seleccion = nueva.id;
+  if (t.closest('[data-anadir-abrir]')) { anadirAbierto = !anadirAbierto; pintarPanel(); return; }
+  const pl = t.closest('[data-plantilla]');
+  if (pl) {
+    const r_ = nuevaEstancia(s.plano, planta, pl.dataset.plantilla, uid());
+    if (!r_) return;
+    anadirAbierto = false;
+    seleccion = r_.e.id;
     recalcular(); pintarPlano();
-  } else if (t.id === 'est-dup') {
+    toast(r_.pisa ? `«${r_.e.nombre}» no cabe libre: está encima de otra, muévela o haz sitio` : `Añadido «${r_.e.nombre}»: muévelo o estíralo a tu gusto`, 3000);
+    return;
+  }
+  const bt = t.closest('[data-tam]');
+  const bm = t.closest('[data-mover]');
+  if ((bt || bm) && estanciaElegida()) {
     const e = estanciaElegida();
-    const nueva = { ...e, id: uid(), nombre: e.nombre + ' (copia)', x: r2(e.x + e.w) };
-    p.estancias.push(nueva);
-    seleccion = nueva.id;
+    if (bt) cambiarTam(e, bt.dataset.tam, Number(bt.dataset.d));
+    else mover(e, bm.dataset.mover, Number(bm.dataset.d));
+    recalcular(); pintarChips(); plano.pintar(); refrescarPanel();
+    return;
+  }
+  if (t.id === 'est-ok') { seleccion = null; pintarPlano(); }
+  else if (t.id === 'est-dup') {
+    const r_ = duplicar(s.plano, planta, estanciaElegida(), uid());
+    if (!r_) return;
+    seleccion = r_.e.id;
     recalcular(); pintarPlano();
+    if (r_.pisa) toast('La copia no cabe libre: está encima de otra, muévela', 3000);
   } else if (t.id === 'est-del') {
     const e = estanciaElegida();
-    if (!confirm(`¿Borrar «${e.nombre}»?`)) return;
+    if (!confirm(`¿Quitar «${e.nombre}»?`)) return;
     p.estancias = p.estancias.filter(x => x !== e);
     seleccion = null;
     recalcular(); pintarPlano();
+    toast(`Quitado «${e.nombre}». Si te arrepientes, Versiones guarda el plano de antes`, 3500);
   } else if (t.id === 'plano-partida') {
     if (!confirm('¿Volver al plano de partida? La distribución que usas queda guardada en Distribuciones.')) return;
     guardarActual(s);
@@ -1756,6 +1809,15 @@ $('#plano-panel').addEventListener('change', ev => {
     const v = ev.target.value.trim();
     if (v) s.plano.nombre = v; else delete s.plano.nombre;
     recalcular(); return;
+  }
+  if ('estPlanta' in ev.target.dataset) {
+    const e = estanciaElegida(), a = ev.target.value;
+    if (!e || !a) return;
+    if (!aOtraPlanta(s.plano, e.id, planta, a)) return;
+    planta = a;  // se va con ella, sigue elegida
+    recalcular(); pintarPlano();
+    toast(`«${e.nombre}» pasa a ${s.plano.plantas.find(x => x.id === a)?.nombre.toLowerCase() || a}, en el mismo sitio`);
+    return;
   }
   const k = ev.target.dataset.est;
   const e = estanciaElegida();

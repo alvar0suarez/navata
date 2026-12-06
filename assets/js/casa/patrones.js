@@ -7,10 +7,16 @@
 
 import { claseDe, tramos, enFachada, deUV } from './volumen.js';
 import { horasDeSol, rumboLargo, desdeSur } from './parcela.js';
+import { anchosDePaso } from './visor.js';
+
+// Lo que necesita un robot que lleve cosas, una silla de ruedas o una mudanza (CTE DB SUA:
+// 1,20 m de paso). Los robots de limpieza pasan por menos; los que vendrán, no.
+export const PASO_ROBOT = 1.2;
 
 const rad = g => g * Math.PI / 180;
 const dir = az => [Math.sin(rad(az)), Math.cos(rad(az))];
 const f1 = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+const f2 = v => v.toFixed(2).replace('.', ',');
 
 /** ¿Comparten pared dos estancias de la misma planta? (al menos `min` m de pared en común) */
 export function juntas(a, b, min = 0.8, tol = 0.15) {
@@ -131,6 +137,43 @@ export function patronesDe(s, vol, { anio = 2027 } = {}) {
       ? 'Se sube a los dormitorios sin cruzar el salón ni la cocina.'
       : 'Para subir hay que cruzar la casa: la escalera está lejos del recibidor.');
   }
+
+  // 8. Ver la puerta desde dentro: la cocina o el salón dan a la entrada o a su pasillo.
+  if (rec) {
+    const entrada = [rec, ...baja.filter(e => claseDe(e) === 'pasillo' && juntas(e, rec, 0.6))];
+    const cerca = x => Math.hypot((x.x + x.w / 2) - (rec.x + rec.w / 2), (x.y + x.h / 2) - (rec.y + rec.h / 2)) <= 7;
+    const da = x => x && entrada.some(h => juntas(x, h)) && cerca(x);
+    const coc = de(baja, 'cocina').find(da), sal = de(baja, 'salon').find(da);
+    add('ver-puerta', 'Desde la cocina o el salón se ve la puerta', !!(coc || sal), coc
+      ? `La cocina da ${entrada.find(h => juntas(coc, h)) === rec ? 'a la entrada' : 'al pasillo de la entrada'}: con un frente de cristal o un hueco, ves la puerta y quién llega.`
+      : sal ? 'El salón da a la entrada o a su pasillo: desde él se ve la puerta.'
+        : 'Ni la cocina ni el salón dan a la entrada ni a su pasillo: desde dentro no se ve quién llega.');
+  }
+
+  // 9. Pasos para lo que viene: robots, silla de ruedas, mudanzas.
+  const pasos = [['abajo', baja], ['arriba', alta]].flatMap(([donde, l]) => anchosDePaso(l).map(a => ({ ...a, donde })));
+  if (pasos.length) {
+    const justos = pasos.filter(a => a.libre < PASO_ROBOT - 1e-9);
+    const nombre = a => (pasos.filter(b => b.nombre === a.nombre).length > 1 ? `${a.nombre} de ${a.donde}` : a.nombre);
+    add('paso-robot', `Pasos de ${f2(PASO_ROBOT)} m: robots, silla y mudanzas`, !justos.length, justos.length
+      ? `Por debajo de ${f2(PASO_ROBOT)} m: ${justos.map(a => `${nombre(a)} (${f2(a.libre)} m)`).join(', ')}. Un robot aspirador pasa; uno que lleve cosas, una silla o un sofá, justo.`
+      : `Todos los pasos tienen ${f2(PASO_ROBOT)} m o más: un robot que lleve cosas, una silla de ruedas o un sofá pasan sin rozar.`);
+  }
+
+  // 10. Vivir en una sola planta: dormitorio y baño completo abajo.
+  const bajaDorm = baja.some(e => ['dormitorio', 'principal'].includes(claseDe(e)));
+  const bajaBano = baja.some(e => claseDe(e) === 'bano' && !/aseo/i.test(e.nombre));
+  add('una-planta', 'Se puede vivir en una sola planta', bajaDorm && bajaBano, bajaDorm && bajaBano
+    ? 'Abajo hay dormitorio y baño completo: si un día no se puede subir (una lesión, la edad, una visita mayor), la casa sigue sirviendo sin obras.'
+    : `Abajo falta ${!bajaDorm && !bajaBano ? 'un dormitorio y un baño completo' : !bajaDorm ? 'un dormitorio' : 'un baño completo'}: si un día no se puede subir, habría que hacer obra.`);
+
+  // 11. Sitio para un ascensor: puesto, o el hueco previsto desde la obra.
+  const ascensor = s.calidades?.ascensor;
+  const previsto = ascensor === 'si' || s.apuntes?.ascensor?.preparar === true
+    || s.plano.plantas.every(p => (p.estancias || []).some(e => /ascensor/i.test(e.nombre)));
+  add('ascensor', 'Hay sitio para un ascensor', previsto, previsto
+    ? (ascensor === 'si' ? 'Va con ascensor.' : 'El hueco del ascensor queda previsto: ponerlo un día es una obra pequeña.')
+    : 'No hay hueco previsto: ponerlo después es obra mayor. En Obra › Calidades, «Ascensor» deja preparado el hueco (un armario apilado en cada planta).');
   return out;
 }
 
