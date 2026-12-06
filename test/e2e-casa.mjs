@@ -162,12 +162,43 @@ await p.click('[data-abrir="geotecnico"]');
 ok('un paso abierto dice quién lo hace y lo que cuesta', (await p.textContent('.quien')).includes('Cuesta'));
 await p.screenshot({ path: `${OUT}/casa-pasos.png` });
 
+// ── lo que te ahorras haciéndolo tú ──
+const ahorroDeAhora = () => p.$eval('[data-ahorro]', el => ({ total: +el.dataset.ahorro, ya: +el.dataset.ya, porHacer: +el.dataset.porHacer, bonif: +el.dataset.bonif }));
+const ah0 = await ahorroDeAhora();
+ok('Pasos dice cuánto te ahorras haciéndolo tú', ah0.total > 10000 && (await p.textContent('.ahorro-total')).includes('€'), JSON.stringify(ah0));
+ok('la cédula hecha cuenta como ya ahorrado', ah0.ya === 272, String(ah0.ya));
+ok('y las bonificaciones de la parte solar', ah0.bonif > 0);
+ok('el paso abierto dice lo que te ahorras y de dónde sale', (await p.textContent('[data-paso-id="geotecnico"] .ahorro-paso')).includes('Te ahorras')
+  && (await p.textContent('[data-paso-id="geotecnico"] .ahorro-paso')).includes('IVA'));
+ok('y cómo se hace, tarea a tarea', (await p.$$('[data-paso-id="geotecnico"] .tarea')).length === 4);
+await p.click('[data-paso-id="geotecnico"] .tarea >> nth=1');
+ok('marcar una tarea la tacha y pone el paso en marcha', await p.$eval('[data-paso-id="geotecnico"]',
+  el => el.classList.contains('marcha') && el.querySelectorAll('.tarea.hecha').length === 1));
+await p.click('[data-abrir="geotecnico"]');
+ok('el paso cerrado dice cuántas tareas lleva', (await p.textContent('[data-abrir="geotecnico"]')).includes('1/4'));
+await p.click('[data-abrir="hipoteca"]');
+await p.click('[data-delego="hipoteca"][data-v="1"]');
+const ah1 = await ahorroDeAhora();
+ok('si la hipoteca la lleva otro, deja de contar en lo que te ahorras', ah1.porHacer === ah0.porHacer - 4000, `${ah0.porHacer} → ${ah1.porHacer}`);
+ok('y dice lo que pagarás', (await p.textContent('[data-paso-id="hipoteca"] .ahorro-cifra')).includes('Lo pagarás'));
+ok('se dice que es otro el que lo lleva', (await p.textContent('[data-ahorro]')).includes('que haga otro'));
+await p.click('[data-gremios] > summary');
+ok('llave en mano o por gremios, con números', /gestor de obra[\s\S]*€/.test(await p.textContent('[data-gremios]')));
+const anchoPasos = await p.$eval('#pasos', el => el.scrollWidth - el.clientWidth);
+ok('Pasos cabe a lo ancho', anchoPasos <= 1, String(anchoPasos));
+await p.$eval('[data-ahorro]', el => el.scrollIntoView({ block: 'start' }));
+await p.screenshot({ path: `${OUT}/casa-pasos-ahorro.png` });
+await p.$eval('[data-paso-id="geotecnico"]', el => el.scrollIntoView({ block: 'start' }));
+await p.screenshot({ path: `${OUT}/casa-pasos-tareas.png` });
+
 // ── todo sigue ahí al recargar ──
 await p.waitForTimeout(600);
 await p.reload({ waitUntil: 'networkidle' });
 const guardado = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
 ok('se guarda el precio', guardado.precios.cocina?.[0] === 45000);
 ok('se guarda el paso', guardado.pasos.cedula.estado === 'hecho');
+ok('se guardan las tareas hechas', guardado.pasos.geotecnico.tareas?.join() === 'pedir' && guardado.pasos.geotecnico.estado === 'marcha');
+ok('y lo que delegas', guardado.pasos.hipoteca.delego === true);
 ok('se guarda el plano', guardado.plano.plantas[1].estancias.find(e => e.id === 'b3').w === 3.6);
 ok('se guarda la energía', guardado.energia.bateria.kwh === 10 && guardado.calidades.huerto === 'si');
 
@@ -190,6 +221,35 @@ const anchoOf = await p.$eval('#resumen', el => el.scrollWidth - el.clientWidth)
 ok('la comparación cabe a lo ancho', anchoOf <= 1, String(anchoOf));
 await p.$eval('[data-verify="ofertas"]', el => el.scrollIntoView({ block: 'start' }));
 await p.screenshot({ path: `${OUT}/casa-ofertas.png` });
+
+// ── lo que sabemos de cada paso (lo escribe Claude en el repositorio privado) ──
+await p.evaluate(() => {
+  const s = JSON.parse(localStorage.getItem('navata.casa.v1'));
+  s.expediente = { hipoteca: {
+    conclusiones: ['Un banco presta hasta 400.000 € a 30 años.'],
+    siguiente: 'Pedir oferta en firme con el proyecto.',
+    documentos: [
+      { nombre: 'Oferta del banco', fecha: '2026-02-20', donde: 'Correo', enlace: 'https://example.com/oferta' },
+      { nombre: 'Enlace raro', enlace: 'javascript:alert(1)' },
+    ],
+    actualizado: '2026-12-06',
+  } };
+  localStorage.setItem('navata.casa.v1', JSON.stringify(s));
+});
+await p.reload({ waitUntil: 'networkidle' });
+await p.click('[data-view="pasos"]');
+ok('el paso cerrado dice que tiene documentos', (await p.textContent('[data-abrir="hipoteca"]')).includes('📄 2'));
+await p.click('[data-abrir="hipoteca"]');
+ok('lo que sabemos, con lo siguiente', (await p.textContent('[data-sabemos="hipoteca"]')).includes('Pedir oferta en firme')
+  && (await p.textContent('[data-sabemos="hipoteca"]')).includes('400.000'));
+ok('el documento con enlace se abre fuera', (await p.getAttribute('[data-sabemos="hipoteca"] .docs a', 'href')) === 'https://example.com/oferta'
+  && (await p.getAttribute('[data-sabemos="hipoteca"] .docs a', 'target')) === '_blank');
+ok('un enlace que no es https no se pinta como enlace', (await p.$$('[data-sabemos="hipoteca"] .docs a')).length === 1);
+ok('la fecha, a la española', (await p.textContent('[data-sabemos="hipoteca"] .docs')).includes('20-2-2026'));
+await p.$eval('[data-sabemos="hipoteca"]', el => el.scrollIntoView({ block: 'center' }));
+await p.screenshot({ path: `${OUT}/casa-pasos-sabemos.png` });
+const guardadoEx = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
+ok('lo que sabemos sigue guardado al volver a guardar', guardadoEx.expediente?.hipoteca?.conclusiones?.length === 1);
 
 // ── la app de topografía enlaza con la casa ──
 await p.goto(base + 'index.html', { waitUntil: 'networkidle' });
