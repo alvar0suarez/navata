@@ -15,8 +15,9 @@ import { ingest, startCompass, stopCompass, trueToLocal } from './photos.js';
 import * as EX from './exporters.js';
 import { GUIDE_HTML } from './guide.js';
 import { initQuick, openQuick, quickRender, openQuickCfg } from './quickmode.js';
-import { enApk } from './nativo.js';
-import { vigilarApk } from './actualizacion.js';
+import { enApk, versionInstalada } from './nativo.js';
+import { vigilarApk, comprobarApk, textoComprobacion } from './actualizacion.js';
+import { proyectoDeLibreta } from './libreta.js';
 import { config as configPerfil, conectado, sincronizarFichero, topografia } from './perfil.js';
 
 /* ═══════════════════ estado de interfaz ═══════════════════ */
@@ -518,7 +519,10 @@ function renderPoints() {
       <span class="li-z${q.z < 0 ? ' neg' : ''}">${fmtZ(q.z)}</span>
       <button class="li-act" data-del="${q.id}">✕</button></div>`);
   }
-  el.innerHTML = rows.length ? rows.join('') : '<div class="empty">Aún no hay cotas medidas.</div>';
+  el.innerHTML = rows.length ? rows.join('')
+    : `<div class="empty">Aún no hay cotas medidas.${proyectoVacio()
+      ? '<br><button class="ghost" data-libreta style="margin-top:8px">Cargar tu levantamiento del 9 de agosto</button>' : ''}</div>`;
+  el.querySelector('[data-libreta]')?.addEventListener('click', cargarLibreta);
 
   el.querySelectorAll('[data-del]').forEach(b =>
     b.addEventListener('click', () => delPoint(b.dataset.del)));
@@ -1038,7 +1042,11 @@ async function handleImport(file) {
     p = JSON.parse(await file.text());
     if (!p || !Array.isArray(p.points)) throw new Error('No parece un proyecto de Navata');
   } catch (err) { toast('Error: ' + err.message); return; }
+  ofrecerProyecto(p);
+}
 
+/** Enseña qué trae un proyecto frente a lo de aquí y deja combinar o sustituir. */
+function ofrecerProyecto(p) {
   const inc = describeProject(p);
   const act = stats();
   const fila = (k, a, b) => `<tr><td>${k}</td><td class="n">${a}</td><td class="n">${b}</td></tr>`;
@@ -1142,6 +1150,27 @@ $('#d-reset').addEventListener('click', async () => {
   setView('data');
 });
 
+/* ── tu levantamiento del 9 de agosto ──
+   Vivía solo en revision.html: un móvil nuevo, o el APK (que guarda aparte de la
+   web), enseñaba la parcela con 0 cotas. Con el proyecto vacío se carga sin más,
+   conservando la parcela que haya aquí; si ya hay algo medido, se ofrece como un
+   fichero cualquiera: combinar o sustituir, nunca pisar. */
+function proyectoVacio() {
+  return !P.cur.points.length && !P.cur.pending.length && !P.cur.trees.length && !P.cur.photos.length;
+}
+
+function cargarLibreta() {
+  const p = proyectoDeLibreta();
+  if (!proyectoVacio()) { ofrecerProyecto(p); return; }
+  for (const k of ['anchor', 'boundary', 'boundaryAssumed', 'streetEdge'])
+    if (k !== 'boundary' || (P.cur.boundary || []).length >= 3) p[k] = P.cur[k];
+  replaceProject(p);
+  R.fitView(canvas);
+  setView('map');
+  toast(`Tu levantamiento del 9 de agosto: ${p.points.length} cotas`, 3000);
+}
+$('#d-libreta').addEventListener('click', cargarLibreta);
+
 $('#d-demo').addEventListener('click', () => {
   if (P.cur.points.length && !confirm('Se sustituirá el proyecto actual. ¿Continuar?')) return;
   replaceProject(demoProject());
@@ -1237,7 +1266,7 @@ renderPhotos();
    dos. Aquí se detecta, se avisa y se aplica cuando el usuario lo acepta. */
 
 // Debe coincidir con VERSION en sw.js
-const APP_VERSION = '2026.12.06-13';
+const APP_VERSION = '2026.12.06-14';
 
 let swReg = null;
 let recargando = false;
@@ -1311,8 +1340,12 @@ document.addEventListener('visibilitychange', () => {
     sincronizarFichero(cfg, 'topografia', topografia, { soloSubir: true }).catch(() => {});
 });
 
-$('#d-version').textContent = APP_VERSION;
-$('#d-check-update').addEventListener('click', () => {
+// En el APK no hay service worker: las versiones nuevas llegan como APK (actualizacion.js),
+// y es eso lo que tiene que mirar el botón. Antes decía «Sin service worker: recarga la
+// página», que en el móvil no significa nada y no hay recarga que lo arregle.
+$('#d-version').textContent = enApk() && versionInstalada() ? `${APP_VERSION} · build ${versionInstalada()}` : APP_VERSION;
+$('#d-check-update').addEventListener('click', async () => {
   toast('Comprobando…');
+  if (enApk()) { toast(textoComprobacion(await comprobarApk()), 3500); return; }
   buscarActualizacion(true);
 });

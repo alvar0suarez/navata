@@ -112,6 +112,50 @@ await p.goto(base + 'index.html', { waitUntil: 'networkidle' });
 ok('desde la casa se puede ir a la topografía', p.url().endsWith('index.html'));
 ok('y se recuerda para la próxima vez', await p.evaluate(() => localStorage.getItem('navata.pagina')) === 'topografia');
 
+// «Buscar actualización» en Datos: en el APK no hay service worker, así que mira la
+// Release del APK. Antes decía «Sin service worker: recarga la página» y nada más.
+await p.click('[data-view="data"]');
+ok('Datos enseña el build instalado', (await p.textContent('#d-version')).includes('build 5'), await p.textContent('#d-version'));
+const dichoTras = async () => {
+  await p.click('#d-check-update');
+  await p.waitForFunction(() => /build|cobertura|GitHub/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: 5000 });
+  return p.textContent('#toast');
+};
+let dicho = await dichoTras();
+ok('el botón mira la versión del APK', /versión nueva \(build 9\)/.test(dicho) && !/service worker/i.test(dicho), dicho);
+await p.screenshot({ path: `${OUT}/apk-buscar-actualizacion.png` });
+await p.evaluate(() => { window.NavataNative.versionCode = () => 9; });
+dicho = await dichoTras();
+ok('y si ya la tienes, lo dice', /última versión \(build 9\)/.test(dicho), dicho);
+await p.evaluate(() => { window.NavataNative.versionCode = () => 5; });
+
+// Tu levantamiento del 9 de agosto. El APK guarda aparte de la web y la libreta solo
+// vivía en revision.html: la topografía salía con la parcela y 0 cotas.
+ok('la topografía empieza sin cotas', /· 0 cotas/.test(await p.textContent('#project-sub')), await p.textContent('#project-sub'));
+ok('la lista vacía ofrece cargarlo', await p.evaluate(() => !!document.querySelector('#pt-list [data-libreta]')));
+await p.click('#d-libreta');
+await p.waitForFunction(() => /28 cotas/.test(document.querySelector('#project-sub')?.textContent || ''), null, { timeout: 4000 });
+ok('un toque carga tu levantamiento', /9 de agosto: 28 cotas/.test(await p.textContent('#toast')), await p.textContent('#toast'));
+await p.screenshot({ path: `${OUT}/apk-levantamiento.png` });
+await p.waitForTimeout(700); // se guarda a los 400 ms
+await p.evaluate(() => {
+  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+});
+for (let i = 0; i < 50 && !ficheros.has('perfil/topografia.json'); i++) await p.waitForTimeout(100);
+await p.evaluate(() => { delete document.visibilityState; });
+const subida1 = ficheros.get('perfil/topografia.json');
+ok('al salir de la app va a tu repositorio', subida1 && JSON.parse(subida1.texto).points.length === 28);
+
+// Con algo medido ya no se carga a ciegas: se ofrece como un fichero (combinar o sustituir)
+await p.click('[data-view="data"]');
+await p.click('#d-libreta');
+await p.waitForSelector('#modal:not(.hidden) #imp-merge', { timeout: 3000 });
+ok('con cotas ya medidas, pregunta antes', await p.isVisible('#imp-replace'));
+await p.click('#imp-merge');
+await p.waitForFunction(() => /Combinado/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: 3000 });
+ok('y combinar no duplica nada', /0 cotas nuevas, 28 ya estaban/.test(await p.textContent('#toast')), await p.textContent('#toast'));
+
 // ── segundo móvil, recién instalado: se trae lo de GitHub ──
 const { ctx: ctx2, p: p2 } = await movil('móvil 2');
 await p2.goto(base + 'casa.html', { waitUntil: 'networkidle' });
@@ -121,6 +165,8 @@ await p2.waitForFunction(() => document.querySelector('#sync-estado')?.textConte
 const traido = await p2.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')));
 ok('un móvil nuevo se trae tus datos', traido.calidades.chimenea === 'si' && traido.pasos.cedula.estado === 'marcha');
 ok('sin pisar GitHub con los valores de partida', JSON.parse(ficheros.get('perfil/casa.json').texto).calidades.chimenea === 'si');
+const topo2 = await p2.evaluate(() => JSON.parse(localStorage.getItem('navata.project.v1') || 'null'));
+ok('y también tu levantamiento', topo2?.points?.length === 28, String(topo2?.points?.length));
 
 ok('sin errores en la consola', errs.length === 0, errs.join(' | '));
 await ctx1.close(); await ctx2.close(); await b.close();

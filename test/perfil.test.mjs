@@ -8,7 +8,7 @@ globalThis.localStorage = {
 };
 
 const { fundir, canon, aBase64, deBase64, sincronizarFichero, guardarConfig, config } = await import('../assets/js/perfil.js');
-const { leerVersionCode, debeDescargarSola, buscarApk } = await import('../assets/js/actualizacion.js');
+const { leerVersionCode, debeDescargarSola, buscarApk, consultarApk, textoComprobacion } = await import('../assets/js/actualizacion.js');
 
 let fails = 0;
 const ok = (name, cond, extra = '') => {
@@ -133,6 +133,25 @@ a = await buscarApk({ repo: 'a/b', token: 't', instalado: 9, buscar: release });
 ok('la misma versión no es nueva', a === null);
 a = await buscarApk({ repo: 'a/b', token: '', instalado: 5, buscar: release });
 ok('sin token no se mira', a === null);
+
+// «Buscar actualización» en el APK: tiene que distinguir «al día» de «no se pudo mirar»
+let c = await consultarApk({ repo: 'a/b', token: 't', instalado: 5, buscar: release });
+ok('consulta: hay una nueva', c.estado === 'nueva' && c.disponible === 9 && c.a.assetApiUrl === 'u');
+c = await consultarApk({ repo: 'a/b', token: 't', instalado: 9, buscar: release });
+ok('consulta: al día', c.estado === 'al-dia' && c.instalado === 9);
+c = await consultarApk({ repo: 'a/b', token: '', instalado: 5, buscar: release });
+ok('consulta: sin token', c.estado === 'sin-token');
+c = await consultarApk({ repo: 'a/b', token: 't', instalado: 5, buscar: async () => ({ ok: false, status: 404 }) });
+ok('consulta: un 404 es «no se pudo», no «al día»', c.estado === 'error');
+c = await consultarApk({ repo: 'a/b', token: 't', instalado: 5, buscar: async () => { throw new TypeError('Failed to fetch'); } });
+ok('consulta: sin red es «no se pudo»', c.estado === 'error');
+c = await consultarApk({ repo: 'a/b', token: 't', instalado: 5, buscar: async () => ({ ok: true, json: async () => ({ body: 'hola', assets: [] }) }) });
+ok('consulta: una Release sin versionCode es «no se pudo»', c.estado === 'error');
+ok('texto: al día dice el build', /última versión \(build 9\)/.test(textoComprobacion({ estado: 'al-dia', instalado: 9 })));
+ok('texto: nueva y descargando', /build 12\): se está descargando/.test(textoComprobacion({ estado: 'nueva', disponible: 12, descargando: true })));
+ok('texto: nueva sin descargar manda al aviso', /Actualizar/.test(textoComprobacion({ estado: 'nueva', disponible: 12 })));
+ok('texto: sin token dice dónde conectarlo', /Tus datos en GitHub/.test(textoComprobacion({ estado: 'sin-token' })));
+ok('texto: nunca habla del service worker', !/service worker/i.test(['nueva', 'al-dia', 'sin-token', 'error'].map(e => textoComprobacion({ estado: e, instalado: 1, disponible: 2 })).join(' ')));
 
 console.log(fails ? `\n${fails} fallos` : '\ntodo bien');
 process.exit(fails ? 1 : 0);
