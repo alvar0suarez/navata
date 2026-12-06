@@ -3,7 +3,7 @@
 // refrescándose en segundo plano cuando hay red (stale-while-revalidate).
 
 // Al cambiar esta versión hay que cambiar también APP_VERSION en app.js.
-const VERSION = '2026.12.06-8';
+const VERSION = '2026.12.06-9';
 const CACHE = 'navata-' + VERSION;
 
 const ASSETS = [
@@ -48,6 +48,10 @@ const ASSETS = [
   './assets/js/casa/patrones.js',
   './assets/js/casa/entorno.js',
   './assets/js/casa/vista3d.js',
+  './assets/js/casa/tres.js',
+  './assets/js/casa/interior.js',
+  './assets/js/casa/recorrido.js',
+  './assets/js/casa/arboleda.js',
   './assets/vendor/three-navata.js',
 ];
 

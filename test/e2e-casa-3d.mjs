@@ -31,11 +31,14 @@ const GML_CP = `<wfs:FeatureCollection><wfs:member><cp:CadastralParcel><cp:natio
 let pedidasCatastro = 0, pedidasIgn = 0;
 const base = (process.env.APP_URL || 'http://127.0.0.1:8899/index.html').replace(/index\.html$/, '');
 await p.goto(base + 'casa.html', { waitUntil: 'networkidle' });
+// Una foto aérea fingida: prado claro y cuatro copas verde oscuro.
 const jpg = Buffer.from((await p.evaluate(() => {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const c = document.createElement('canvas'); c.width = c.height = 512;
   const x = c.getContext('2d');
-  for (let i = 0; i < 4000; i++) { x.fillStyle = `hsl(${80 + Math.random() * 40},40%,${25 + Math.random() * 30}%)`; x.fillRect(Math.random() * 256, Math.random() * 256, 6, 6); }
-  return c.toDataURL('image/jpeg', 0.9);
+  x.fillStyle = '#b6ac94'; x.fillRect(0, 0, 512, 512);
+  x.fillStyle = '#304828';
+  for (const [cx, cy, r] of [[80, 90, 12], [420, 120, 16], [380, 420, 10], [120, 400, 14]]) { x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); }
+  return c.toDataURL('image/jpeg', 0.95);
 })).split(',')[1], 'base64');
 await ctx.route('**/ovc.catastro.meh.es/**', r => { pedidasCatastro++; r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/xml' }, body: r.request().url().includes('wfsBU') ? GML_BU : GML_CP }); });
 await ctx.route('**/www.ign.es/**', r => { pedidasIgn++; r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'image/jpeg' }, body: jpg }); });
@@ -45,7 +48,7 @@ await p.evaluate(({ v, e, arbol }) => {
   localStorage.removeItem('navata.casa.v1');
   const s = { tipo: 'navata-casa', calidades: { montacoches: 'si', unidadExterior: 'si' } };
   s.parcela = { catastro: { refcat: 'PRUEBA', vertices: v, entrada: e, vecinas: [{ etiqueta: '12', area: 505, punto: arbol }], convergencia: 0, lat: 40.59, lon: -3.98 },
-    desdeCalle: 6, arboles: [{ e: arbol[0], n: arbol[1], alto: 14, copa: 9, tipo: 'pino' }, { e: arbol[0] + 6, n: arbol[1], alto: 7, tipo: 'encina' }] };
+    desdeCalle: 6, vecinos: [{ ref: 'VECINA1', etiqueta: '12', estado: 'vendida', nota: 'Vendida: casa nueva.' }], arboles: [{ e: arbol[0], n: arbol[1], alto: 14, copa: 9, tipo: 'pino' }, { e: arbol[0] + 6, n: arbol[1], alto: 7, tipo: 'encina' }] };
   localStorage.setItem('navata.casa.v1', JSON.stringify(s));
 }, { v: [P(15.8, 8), P(15.8, -8), P(-15.8, -8), P(-15.8, 8)], e: P(15.9, 0.5), arbol: P(20, 4) });
 await p.reload({ waitUntil: 'networkidle' });
@@ -101,7 +104,11 @@ ok('es un JPEG', readFileSync(ruta).subarray(0, 2).toString('hex') === 'ffd8');
 // las casas de alrededor, del Catastro
 await p.click('[data-v3-entorno]');
 await p.waitForFunction(() => +document.querySelector('#plano-3d').dataset.vecinos > 0, null, { timeout: 20000 });
-ok('las casas de alrededor llegan del Catastro', pedidasCatastro === 2 && (await ds()).vecinos === '1');
+ok('las casas de alrededor llegan del Catastro, y en la vendida, lo que se podría construir', pedidasCatastro === 2 && (await ds()).vecinos === '2', (await ds()).vecinos);
+await p.waitForFunction(() => +document.querySelector('#plano-3d').dataset.arbolesFoto > 0, null, { timeout: 20000 });
+ok('los árboles de alrededor, estimados de la foto aérea', +(await ds()).arbolesFoto >= 3, (await ds()).arbolesFoto);
+const arbolesGuardados = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')).parcela.catastro.entorno.arboles);
+ok('y se guardan en el proyecto, con su fuente', arbolesGuardados?.lista?.length >= 3 && /foto aérea/.test(arbolesGuardados.fuente));
 await p.waitForTimeout(600);
 const ent = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')).parcela.catastro.entorno);
 ok('y se guardan en el proyecto (viajan a tu repositorio)', ent?.edificios?.length === 1 && ent.parcelas.length === 1 && ent.edificios[0].p === 2);
@@ -109,6 +116,29 @@ ok('el panel lo dice', /edificios con sus plantas/.test(await p.textContent('[da
 await p.click('[data-v3-vista="calle"]');
 await p.waitForTimeout(900);
 await p.screenshot({ path: `${OUT}/casa-3d-vecinos.png` });
+
+// ── por dentro ──
+await p.click('[data-v3-entrar]');
+await p.waitForTimeout(500);
+let dd = await ds();
+const recibidor = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')).plano.plantas.find(x => x.id === 'baja').estancias.find(e => /recib/i.test(e.nombre)).id);
+ok('se entra por la puerta, al recibidor', dd.modo === 'dentro' && dd.estancia === recibidor && dd.donde.startsWith('baja:'), `${dd.modo} ${dd.estancia} ${dd.donde}`);
+ok('y el panel cambia: plantas y estancias', await p.$('[data-v3-planta="alta"]') !== null && (await p.$$('[data-v3-ir]')).length >= 5);
+const antes = dd.donde;
+await p.keyboard.down('w'); await p.waitForTimeout(1200); await p.keyboard.up('w');
+await p.waitForTimeout(200);
+ok('se anda', (await ds()).donde !== antes, `${antes} → ${(await ds()).donde}`);
+const conVentana = await p.$eval('[data-v3-ir]', () => [...document.querySelectorAll('[data-v3-ir]')].find(x => x.textContent.includes('🪟')).dataset.v3Ir);
+await p.click(`[data-v3-ir="${conVentana}"]`);
+await p.waitForTimeout(400);
+ok('tocar una estancia lleva a asomarse a su ventana', (await ds()).estancia === conVentana);
+await p.screenshot({ path: `${OUT}/casa-3d-dentro.png` });
+await p.click('[data-v3-planta="alta"]');
+await p.waitForTimeout(400);
+ok('se sube a la planta alta', (await ds()).donde.startsWith('alta:'));
+await p.click('[data-v3-salir]');
+await p.waitForTimeout(400);
+ok('y se sale de la casa', (await ds()).modo === 'fuera' && await p.$('[data-v3-entrar]') !== null);
 
 // ampliar: más casa en la pantalla
 await p.click('#ampliar');

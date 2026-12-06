@@ -2,7 +2,7 @@
 // cada fachada, el muro con sus huecos, el tejado, las cancelas y el montacoches, las
 // cotas, las vistas, las reglas de diseño y la lectura del Catastro. Con una parcela
 // y unos planos inventados (los de verdad son datos del dueño).
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { tramos, huecosDe, muroConHuecos, tejadoDe, alturasDe, accesosDe, cotasDe, vistasDe, volumenDe, claseDe,
   puertaDe, aUV } from '../assets/js/casa/volumen.js';
 import { patronesDe, juntas, deseosDe } from '../assets/js/casa/patrones.js';
@@ -210,12 +210,13 @@ ok('los deseos, los árboles y el entorno sobreviven a guardar y cargar', deseos
   && vuelta.parcela.catastro.entorno.edificios.length === 2);
 
 // ── three.js: el fichero lleva todo lo que usa la vista ──
-const vista = readFileSync('assets/js/casa/vista3d.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+const vista = readdirSync('assets/js/casa').filter(f => f.endsWith('.js')).map(f => readFileSync('assets/js/casa/' + f, 'utf8'))
+  .filter(t => t.includes('three-navata.js')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 const usados = [...new Set([...vista.matchAll(/\bT\.([A-Za-z_]\w*)/g)].map(m => m[1]))];
 const vendor = readFileSync('assets/vendor/three-navata.js', 'utf8');
 const exportados = new Set([...vendor.matchAll(/\bas ([A-Za-z_]\w*)\b/g)].map(m => m[1]));
 const faltan = usados.filter(n => !exportados.has(n));
-ok('three-navata.js exporta todo lo que usa vista3d.js (si no: node scripts/three.mjs)', !faltan.length, faltan.join(', '));
+ok('three-navata.js exporta todo lo que usa la vista 3D (si no: node scripts/three.mjs)', !faltan.length, faltan.join(', '));
 
 console.log(fails ? `\n${fails} fallos` : '\ntodo bien');
 process.exit(fails ? 1 : 0);
