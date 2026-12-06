@@ -14,6 +14,9 @@ const REPO = 'alvar0suarez/navata-perfil';
 // ── GitHub en memoria, compartido por los dos «móviles» ──
 const ficheros = new Map();
 let n = 0;
+let retrasoPut = 0, subiendo = 0; // una subida lenta, para cambiar algo mientras va
+const enGitHub = () => JSON.parse(ficheros.get('perfil/casa.json').texto);
+const hasta = async (cond, ms = 5000) => { for (let t = 0; t < ms && !cond(); t += 50) await new Promise(r => setTimeout(r, 50)); return cond(); };
 const de64 = s => Buffer.from(s, 'base64').toString('utf8');
 const a64 = s => Buffer.from(s, 'utf8').toString('base64');
 async function github(route) {
@@ -32,6 +35,7 @@ async function github(route) {
     return f ? json(200, { sha: f.sha, size: f.texto.length, content: a64(f.texto) }) : json(404, {});
   }
   const cuerpo = JSON.parse(req.postData());
+  if (retrasoPut) { subiendo++; await new Promise(r => setTimeout(r, retrasoPut)); subiendo--; }
   if ((ficheros.get(ruta)?.sha) !== cuerpo.sha) return json(409, {});
   const sha = 'sha' + (++n);
   ficheros.set(ruta, { sha, texto: de64(cuerpo.content) });
@@ -102,6 +106,9 @@ ok('avisa de la versión nueva', (await p.textContent('#nueva-apk')).includes('(
 const inst = await p.evaluate(() => window.__instalar);
 ok('y la descarga sola con tu token', inst?.token === 'github_pat_prueba' && inst.url.endsWith('/assets/1'));
 
+// A partir de aquí GitHub tarda en guardar: lo que se suba después del dictado va despacio.
+retrasoPut = 800;
+
 // Dictar una nota con el reconocedor del sistema (el WebView no trae el del navegador)
 await p.click('[data-view="obra"]');
 await p.$eval('[data-dictar="bateria"]', el => el.scrollIntoView({ block: 'center' }));
@@ -110,14 +117,18 @@ await p.waitForFunction(() => /sótano/.test(document.querySelector('[data-nota-
 ok('se dicta con el reconocedor de Android', (await p.inputValue('[data-nota-cal="bateria"]')) === 'Hueco para la batería en el sótano.'
   && (await p.evaluate(() => window.__dictado)).includes('Batería'));
 
-// Cambiar algo más se sube solo (pasado el rato de espera)
+// Lo que cambias con una subida en marcha también se sube al salir. Antes esperaba
+// 20 s a la siguiente, y con la app en segundo plano nada espera: se quedaba aquí.
+// (Lo cazó CI: la sincronización de los 1,2 s del arranque caía justo después del dictado.)
+await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+ok('al volver a la app se sincroniza', await hasta(() => subiendo > 0, 3000));
 await p.click('[data-view="pasos"]');
 await p.click('[data-paso="cedula"]');
 await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-await p.waitForFunction(() => true);
-await p.waitForTimeout(1500);
-ok('al salir de la app se sube lo último', JSON.parse(ficheros.get('perfil/casa.json').texto).pasos.cedula.estado === 'marcha');
-ok('y tu nota dictada también', JSON.parse(ficheros.get('perfil/casa.json').texto).apuntes?.bateria?.nota === 'Hueco para la batería en el sótano.');
+retrasoPut = 0;
+ok('al salir de la app se sube lo último, aunque hubiera otra subida en marcha',
+  await hasta(() => enGitHub().pasos.cedula.estado === 'marcha'), enGitHub().pasos.cedula.estado);
+ok('y tu nota dictada también', enGitHub().apuntes?.bateria?.nota === 'Hueco para la batería en el sótano.');
 
 // La topografía abre la suya y no salta a la casa
 await p.goto(base + 'index.html', { waitUntil: 'networkidle' });

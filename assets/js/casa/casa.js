@@ -103,14 +103,16 @@ const casaLocal = {
   },
 };
 let sincronizando = false;
-let otraVez = false;
+let otraVez = null; // lo que se pidió con una sincronización en marcha: 'auto' o 'manual'
 const sincronizarLuego = debounce(() => sincronizar(), 20000);
 
 async function sincronizar(manual = false) {
   let cfg = configPerfil();
   if (!conectado(cfg)) return;
   if (!navigator.onLine) { if (manual) toast('Sin conexión: se sincronizará al volver'); return; }
-  if (sincronizando) { otraVez = true; return; }
+  // Pedida con otra en marcha, va justo al acabar esa, no a los 20 s: al salir de la app
+  // nada espera 20 s (Android duerme los temporizadores) y lo último no se subía.
+  if (sincronizando) { otraVez = manual || otraVez === 'manual' ? 'manual' : 'auto'; return; }
   sincronizando = true;
   pintarEstadoSync('Sincronizando…');
   try {
@@ -128,7 +130,7 @@ async function sincronizar(manual = false) {
   } finally {
     sincronizando = false;
     pintarEstadoSync();
-    if (otraVez) { otraVez = false; sincronizarLuego(); }
+    if (otraVez) { const m = otraVez === 'manual'; otraVez = null; sincronizar(m); }
   }
 }
 

@@ -158,10 +158,13 @@ const marca = () => new Date().toISOString().replace(/[:.]/g, '-');
 export async function sincronizarFichero(cfg, clave, local, { buscar = fetch, soloSubir = false, intentos = 2 } = {}) {
   const gh = cliente(cfg, buscar);
   const ruta = FICHEROS[clave];
+  const remoto = await gh.leer(ruta);
+  // Lo de aquí se lee DESPUÉS de esperar a GitHub, y de aquí a escribirlo no hay más
+  // esperas: leído antes, lo que tocaras mientras llegaba la respuesta se perdía al
+  // escribir lo fundido encima (abres la app, se sincroniza, tocas algo… y nada).
   const todas = bases();
   const base = todas[clave];
   const aqui = local.leer();
-  const remoto = await gh.leer(ruta);
   const alla = remoto.existe ? JSON.parse(remoto.texto) : undefined;
   const antes = base?.texto ? JSON.parse(base.texto) : undefined;
 

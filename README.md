@@ -53,8 +53,10 @@ Desde **Casa ▸ Resumen ▸ Tus datos en GitHub** se conecta un repositorio **p
 tuyo (`navata-perfil`) con un token que solo puede escribir en él. Los datos de la casa
 y la topografía (sin las fotos) se suben solos poco después de cada cambio y se traen al
 abrir, fundiendo a tres bandas: lo que cambió en un solo lado gana; si cambió en los
-dos, gana el teléfono y lo de GitHub queda guardado en `perfil/conflictos/`. El mismo
-token sirve para que el APK se actualice. Cómo se construye y se firma: `docs/apk/`.
+dos, gana el teléfono y lo de GitHub queda guardado en `perfil/conflictos/`. Lo que
+tocas mientras se sincroniza no se pierde, y si sales de la app con una subida en marcha,
+lo último se sube en cuanto acaba esa. El mismo token sirve para que el APK se
+actualice. Cómo se construye y se firma: `docs/apk/`.
 
 ## Qué hace
 
