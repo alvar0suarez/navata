@@ -27,7 +27,7 @@ Funciona igual: sin cobertura, con los datos guardados en el propio teléfono y 
 |---|---|
 | **Resumen** | Total todo incluido en tres escenarios (recomendada, contenida y alta), desglose, edificabilidad y ocupación frente a la ordenanza, y próximos pasos. |
 | **Plano** | Estancias por planta (sótano, baja y alta) que se arrastran y estiran con el dedo, ajustadas a 10 cm. Avisa si dos estancias se pisan o si un dormitorio sale estrecho. Las superficies del plano alimentan el presupuesto. |
-| **Obra** | **Calidades**: cada mejora con Sí, Opcional o No, y lo que cuesta; lo que marcas «Sí» entra en el presupuesto al momento. **Partidas**: el presupuesto partida a partida, con cantidad y precio editables en cada escenario, y los supuestos (impuestos, honorarios, licencia, contingencia y normativa). |
+| **Obra** | **Calidades**: qué entra en la casa (Sí, Opcional o No), lo que cuesta y, para cada una, qué compras en Contenida, Recomendada y Alta, y qué ganas y qué pierdes. **Partidas**: el presupuesto partida a partida, con lo que lleva en cada escenario, cantidad y precio editables, y los supuestos (impuestos, honorarios, licencia, contingencia y normativa). |
 | **Energía** | Lo que gasta la casa, los coches, el huerto hidropónico del sótano y el clúster de IA, lo que da el tejado mes a mes (hora a hora en un día tipo), la batería, lo que pagas de luz y lo que ahorras, la potencia que hay que contratar y las conclusiones. El tamaño de la teja solar, la batería, los cargadores y el huerto van al presupuesto. |
 | **Pasos** | Lo que hay que ir haciendo, por fases, con estado y notas. |
 

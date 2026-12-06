@@ -58,6 +58,7 @@ export function comprobaciones(s, sup = superficies(s)) {
       ok: h.area <= maxOcup, unidad: 'm² de huella', detalle: `${fmtN(h.largo, 1)} × ${fmtN(h.ancho, 1)} m con muros` },
   ];
   const avisos = [];
+  const normas = normasDeLaCasa(s, sup, n, maxEdif);
   for (const p of s.plano.plantas) {
     for (const e of p.estancias) {
       if (e.tipo === 'dormir' && Math.min(e.w, e.h) < n.anchoMinDormitorio)
@@ -71,7 +72,51 @@ export function comprobaciones(s, sup = superficies(s)) {
           texto: `${es[i].nombre} y ${es[j].nombre} se pisan (${p.nombre.toLowerCase()})` });
     }
   }
-  return { limites: out, avisos };
+  return { limites: out, avisos, normas, n };
+}
+
+/**
+ * Lo demás que pide la ordenanza y se puede mirar con el plano: el sótano que no
+ * es garaje (la norma solo dice que el garaje no cuenta), las plazas de
+ * aparcamiento, la pendiente del tejado y las plantas. Cada una: {id, titulo,
+ * nivel: 'ok' | 'aviso' | 'mal', texto}.
+ */
+function normasDeLaCasa(s, sup, n, maxEdif) {
+  const sotano = s.plano.plantas.find(p => p.id === 'sotano')?.estancias || [];
+  const area = f => r2(suma(sotano.filter(f).map(areaEstancia)));
+  const utilGaraje = area(e => e.tipo === 'garaje');
+  const restoConstruido = Math.round(area(e => e.tipo !== 'garaje' && e.tipo !== 'hueco') * s.supuestos.factorConstruido);
+  const conSotano = sup.construida + restoConstruido;
+  const out = [];
+
+  out.push(restoConstruido === 0
+    ? { id: 'sotano', titulo: 'Sótano', nivel: 'ok', texto: 'Todo el sótano es garaje: no cuenta en la edificabilidad.' }
+    : conSotano <= maxEdif
+      ? { id: 'sotano', titulo: 'Sótano', nivel: 'ok',
+          texto: `Aunque contaran los ${fmtN(restoConstruido)} m² del sótano que no son garaje, cabes: ${fmtN(conSotano)} de ${fmtN(maxEdif, 1)} m².` }
+      : { id: 'sotano', titulo: 'Sótano', nivel: 'aviso',
+          texto: `La norma dice que el garaje bajo rasante no cuenta. Si contaran los ${fmtN(restoConstruido)} m² del sótano que no son garaje (gimnasio, huerto, cuartos), tendrías ${fmtN(conSotano)} m² frente a ${fmtN(maxEdif, 1)}. Pregunta al arquitecto cómo los computa.` });
+
+  const necesarias = Math.ceil(n.plazas * sup.construida / 100 - 1e-9);
+  const enGaraje = Math.floor(utilGaraje / n.m2PorPlaza + 1e-9);
+  const faltan = necesarias - enGaraje;
+  out.push({ id: 'plazas', titulo: 'Aparcamiento', nivel: faltan <= 0 ? 'ok' : 'aviso',
+    texto: `La norma pide ${fmtN(n.plazas, 1)} plazas por cada 100 m² construidos: con ${fmtN(sup.construida)} m², ${necesarias}. `
+      + `En el garaje del plano caben ${enGaraje} (${fmtN(n.m2PorPlaza)} m² por coche)`
+      + (faltan <= 0 ? '.' : `; las otras ${faltan} pueden ir al aire libre en la parcela, de 4,50 × 2,20 m cada una. Confírmalo con el arquitecto.`) });
+
+  const incl = s.energia?.solar?.inclinacion;
+  if (Number.isFinite(incl)) {
+    const bien = incl >= n.pendienteMin && incl <= n.pendienteMax;
+    out.push({ id: 'cubierta', titulo: 'Pendiente del tejado', nivel: bien ? 'ok' : 'mal',
+      texto: bien ? `${fmtN(incl)}°, dentro de lo que permite la norma (de ${n.pendienteMin} a ${n.pendienteMax}°).`
+        : `${fmtN(incl)}°: la norma pide faldones de ${n.pendienteMin} a ${n.pendienteMax}°. Cámbiala en Energía › Tejado.` });
+  }
+
+  const sobre = s.plano.plantas.filter(p => p.id !== 'sotano' && p.estancias.length).length;
+  out.push({ id: 'plantas', titulo: 'Plantas', nivel: sobre <= n.plantas ? 'ok' : 'mal',
+    texto: `${sobre} sobre rasante, de ${n.plantas} permitidas, con ${fmtN(n.altura, 2)} m de altura como máximo.` });
+  return out;
 }
 
 /**

@@ -3,6 +3,7 @@
 
 import { $, $$, toast, download, debounce, esc, today, uid } from '../util.js';
 import { ESCENARIOS, GRUPOS, PARTIDAS, CALIDADES, PASOS, TIPOS, PLANO } from './modelo.js';
+import { NIVELES, DECISIONES, IDEA_ESCENARIO, ORDEN, ORDENANZA } from './explicaciones.js';
 import { presupuesto, comprobaciones, costeCalidad, areaEstancia, fmtEur, fmtN } from './calculo.js';
 import { cargar, guardar, estadoInicial, aJSON, deJSON, mezclar } from './estado.js';
 import { crearPlano } from './plano.js';
@@ -24,6 +25,14 @@ let seleccion = null;      // estancia elegida en el plano
 let abierta = null;        // partida abierta en el presupuesto
 let panelAbierto = false;  // lista de estancias desplegada
 const pasosAbiertos = new Set();
+// Desplegables que sobreviven al repintado: se leen del DOM justo antes de pintar
+// (el evento «toggle» llega tarde, después de repintar, y los cerraría).
+const expAbiertos = new Set();
+const recordarAbiertos = raiz => {
+  for (const d of raiz.querySelectorAll('details[data-exp]'))
+    d.open ? expAbiertos.add(d.dataset.exp) : expAbiertos.delete(d.dataset.exp);
+};
+const abierto = id => expAbiertos.has(id) ? ' open' : '';
 
 const esc_ = () => s.escenario;
 const r2 = v => Math.round(v * 100) / 100;
@@ -142,6 +151,35 @@ const fila = (k, v, id = '') => `<div class="fila"><span>${k}</span><span${id ? 
 const segEscenario = () => `<div class="seg seg-esc">${ESCENARIOS.map((x, i) =>
   `<button data-esc="${i}" class="${i === esc_() ? 'on' : ''}">${x.nombre}</button>`).join('')}</div>`;
 
+/**
+ * Qué compras en cada escenario, de Contenida a Alta, con lo que cuesta en cada
+ * uno (si se pasa «importe»), lo que de verdad cambia y lo que dice la norma.
+ */
+function nivelesHTML(id, importe) {
+  const nv = NIVELES[id];
+  if (!nv) return '';
+  const e = esc_();
+  const igual = nv.cont === nv.rec && nv.rec === nv.alta;
+  const cuerpo = igual
+    ? `<div class="nivel on"><div class="nivel-cab"><b>Igual en los tres escenarios</b>${importe
+        ? `<span>${ORDEN.map(i => importe(i)).join(' · ')}</span>` : ''}</div><p>${esc(nv.rec)}</p></div>`
+    : ORDEN.map(i => {
+        const x = ESCENARIOS[i];
+        return `<div class="nivel${i === e ? ' on' : ''}" data-nivel="${x.id}">
+          <div class="nivel-cab"><b>${x.nombre}</b>${importe ? `<span>${importe(i)}</span>` : ''}</div>
+          <p>${esc(nv[x.id])}</p></div>`;
+      }).join('');
+  return `<div class="niveles">${cuerpo}</div>
+    ${nv.clave ? `<p class="nota-clave">${esc(nv.clave)}</p>` : ''}
+    ${nv.norma ? `<p class="nota-norma">${esc(nv.norma)}</p>` : ''}`;
+}
+
+/** Lo que cuesta una partida en un escenario, aunque esté fuera del presupuesto. */
+const importeDe = (l, i) => l.porcentaje ? l.importes[i] : l.cantidad * l.efectivo[i];
+const importePartida = l => i => l.porcentaje ? fmtEur(l.importes[i])
+  : l.cantidad === 1 && l.p.ud === 'ud' ? fmtEur(importeDe(l, i))
+  : `${fmtEur(l.efectivo[i])}/${l.p.ud} · ${fmtEur(importeDe(l, i))}`;
+
 function barra(l) {
   const pc = l.max ? l.valor / l.max * 100 : 0;
   const cls = !l.ok ? 'mal' : pc >= 97 ? 'justa' : 'ok';
@@ -166,7 +204,10 @@ function energiaResumen() {
     </div>`;
 }
 
+const ICONO_NORMA = { ok: '✓', aviso: '!', mal: '✕' };
+
 function pintarResumen() {
+  recordarAbiertos($('#resumen'));
   const e = esc_();
   const t = r.resumen[e];
   const sup = r.sup;
@@ -194,6 +235,7 @@ function pintarResumen() {
       <p class="hint">Todo incluido, con IVA · ${fmtN(t.m2)} €/m² · la casa sola, ${fmtN(t.m2Casa)} €/m² sin IVA</p>
       <div class="compara">${ESCENARIOS.map((x, i) =>
         `<button data-esc="${i}" class="${i === e ? 'on' : ''}"><span>${x.nombre}</span><b>${fmtEur(r.resumen[i].total)}</b></button>`).join('')}</div>
+      <p class="hint idea-esc">${esc(IDEA_ESCENARIO[ESCENARIOS[e].id])} Qué lleva cada partida, en Obra.</p>
     </div>
 
     <div class="card"><h2>Desglose</h2><div class="filas">
@@ -211,8 +253,14 @@ function pintarResumen() {
         ${fila('Sótano', `${fmtN(sup.sotano)} m²`)}
       </div>
       ${ch.limites.map(barra).join('')}
+      <ul class="normas" data-verify="normas">${ch.normas.map(x => `<li class="${x.nivel}" data-norma="${x.id}">
+        <span class="ico">${ICONO_NORMA[x.nivel]}</span><div><b>${esc(x.titulo)}.</b> ${esc(x.texto)}</div></li>`).join('')}</ul>
       ${ch.avisos.length ? `<ul class="avisos">${ch.avisos.map(a => `<li>${esc(a.texto)}</li>`).join('')}</ul>` : ''}
-      <p class="hint">Ordenanza ${esc(s.normativa.ordenanza)}: ${fmtN(s.normativa.edificabilidad, 2)} m²/m² y ${fmtN(s.normativa.ocupacion * 100)} % de ocupación sobre ${fmtN(s.supuestos.parcela)} m² de parcela.</p>
+      <details class="exp" data-exp="ordenanza"${abierto('ordenanza')}>
+        <summary>La ordenanza, punto por punto</summary>
+        <dl class="ordenanza">${ORDENANZA(ch.n).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      </details>
+      <p class="hint">Ordenanza ${esc(ch.n.ordenanza)}: ${fmtN(ch.n.edificabilidad, 2)} m²/m² y ${fmtN(ch.n.ocupacion * 100)} % de ocupación sobre ${fmtN(s.supuestos.parcela)} m² de parcela.</p>
     </div>
 
     <div class="card">
@@ -280,27 +328,50 @@ $('#resumen').addEventListener('change', async ev => {
 const subObra = () => `<div class="seg seg-sub">${[['calidades', 'Calidades'], ['presupuesto', 'Partidas']].map(([v, t]) =>
   `<button data-ir="${v}" class="${vista === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
 
+// La partida que dice qué compras en cada escenario para una calidad.
+const partidaDeCalidad = c => c.partida || DECISIONES[c.id]?.de || (NIVELES[c.id] ? c.id : null);
+
+function calidadHTML(c, e) {
+  const v = s.calidades[c.id];
+  const coste = costeCalidad(c, r, e);
+  const yo = c.recomendado !== v ? `<span class="rec">Yo: ${ETQ[c.recomendado]}</span>` : '';
+  const d = DECISIONES[c.id];
+  const pid = partidaDeCalidad(c);
+  // Lo que cuesta en cada escenario; lo que va dentro de otra partida no suma aparte.
+  const importe = c.incluido ? null : i => fmtEur(costeCalidad(c, r, i));
+  const exp = `cal-${c.id}`;
+  return `<div class="cal ${v}">
+    <div class="cal-top"><span class="cal-nombre">${esc(c.nombre)}</span>
+      <span class="cal-coste">${typeof coste === 'string' ? esc(coste) : fmtEur(coste)}</span></div>
+    <div class="seg seg-cal" data-cal="${c.id}">${Object.keys(ETQ).map(k =>
+      `<button data-v="${k}" class="${k === v ? 'on' : ''}">${ETQ[k]}</button>`).join('')}</div>
+    <p class="hint">${esc(c.porque)} ${yo}</p>
+    ${d || pid ? `<details class="exp" data-exp="${exp}"${abierto(exp)}>
+      <summary>${pid ? 'Qué compras en cada escenario' : 'Qué ganas y qué pierdes'}</summary>
+      ${d ? `<div class="gana-pierde"><p><b>Ganas:</b> ${esc(d.gana)}</p><p><b>Pierdes:</b> ${esc(d.pierde)}</p></div>` : ''}
+      ${c.incluido ? `<p class="hint">${esc(c.incluido)}: lo que lleva en cada escenario es lo de esa partida.</p>` : ''}
+      ${pid ? nivelesHTML(pid, importe) : ''}
+    </details>` : ''}
+  </div>`;
+}
+
 function pintarCalidades() {
+  recordarAbiertos($('#calidades'));
   const e = esc_();
   $('#calidades').innerHTML = `
     ${subObra()}
     ${segEscenario()}
     <div class="card fijo">
       <div class="fila"><span>Total con lo que has marcado</span><b class="num">${fmtEur(r.resumen[e].total)}</b></div>
-      <p class="hint">«Sí» entra en el presupuesto; «No» y «Opcional», no. Al lado, lo que cuesta en obra, sin IVA.</p>
     </div>
-    ${CALIDADES.map(c => {
-      const v = s.calidades[c.id];
-      const coste = costeCalidad(c, r, e);
-      const yo = c.recomendado !== v ? `<span class="rec">Yo: ${ETQ[c.recomendado]}</span>` : '';
-      return `<div class="cal ${v}">
-        <div class="cal-top"><span class="cal-nombre">${esc(c.nombre)}</span>
-          <span class="cal-coste">${typeof coste === 'string' ? esc(coste) : fmtEur(coste)}</span></div>
-        <div class="seg seg-cal" data-cal="${c.id}">${Object.keys(ETQ).map(k =>
-          `<button data-v="${k}" class="${k === v ? 'on' : ''}">${ETQ[k]}</button>`).join('')}</div>
-        <p class="hint">${esc(c.porque)} ${yo}</p>
-      </div>`;
-    }).join('')}`;
+    <div class="card">
+      <p class="hint">Aquí decides <b>qué</b> entra en la casa: «Sí» suma; «No» y «Opcional», no. El escenario de arriba decide <b>a qué nivel</b> se hace. Al lado de cada una, lo que cuesta en ${esc(ESCENARIOS[e].nombre)}, sin IVA.</p>
+      <details class="exp" data-exp="escenarios"${abierto('escenarios')}>
+        <summary>Qué es cada escenario</summary>
+        ${ORDEN.map(i => `<p class="hint"><b>${ESCENARIOS[i].nombre}.</b> ${esc(IDEA_ESCENARIO[ESCENARIOS[i].id])}</p>`).join('')}
+      </details>
+    </div>
+    ${CALIDADES.map(c => calidadHTML(c, e)).join('')}`;
 }
 
 $('#calidades').addEventListener('click', ev => {
@@ -324,10 +395,11 @@ const detalleLinea = (l, e) => l.porcentaje
 
 function editorLinea(l) {
   const p = l.p;
-  if (l.porcentaje) return `<div class="pl-edit"><p class="hint">${esc(p.nota)} El porcentaje se cambia en Supuestos.</p></div>`;
+  if (l.porcentaje) return `<div class="pl-edit">${nivelesHTML(p.id, importePartida(l))}<p class="hint">${esc(p.nota)} El porcentaje se cambia en Supuestos.</p></div>`;
   const tocado = s.precios[p.id] || s.cantidades[p.id] !== undefined;
   const porCalidad = p.calidad || p.id === 'inversor' || p.id === 'rampa' || p.id === 'bateria';
   return `<div class="pl-edit">
+    ${NIVELES[p.id] ? `<div class="pl-niveles">${nivelesHTML(p.id, importePartida(l))}</div>` : ''}
     ${l.manual
       ? `<label>Cantidad (${p.ud})<input type="number" step="any" inputmode="decimal" data-cant="${p.id}" value="${l.cantidad}"></label>`
       : `<p class="hint">Cantidad: ${fmtN(l.cantidad, 1)} ${p.ud}, sale de ${esc(p.origen)}.</p>`}
@@ -365,12 +437,13 @@ function supuestosHTML() {
       `<label>${x.nombre}<input type="number" step="any" inputmode="decimal" data-sup="${k}" data-k="${i}"${esPct ? ' data-pct="1"' : ''}
         value="${esPct ? r2(S[k][i] * 100) : S[k][i]}"></label>`).join('')}</div></div>`;
   const N = s.normativa;
+  const num = k => `<input type="number" step="any" inputmode="decimal" data-norm="${k}" value="${N[k]}">`;
   return `<div class="card"><h2>Supuestos</h2>
     <label class="chk"><input type="checkbox" id="del-plano"${del ? ' checked' : ''}> Superficies sacadas del plano</label>
     <div class="row3">${inp('construida', 'Construida (m²)', del)}${inp('sotano', 'Sótano (m²)', del)}${inp('pavimento', 'Útil (m²)', del)}</div>
     <div class="row3">${inp('factorConstruido', 'Útil → construido')}${inp('parcela', 'Parcela (m²)')}${inp('vidrio', 'Vidrio (m²)')}</div>
     <div class="row3">${inp('proteccion', 'Protección solar (m²)')}</div>
-    <details><summary>Impuestos, honorarios y gastos</summary>
+    <details data-exp="sup-gastos"${abierto('sup-gastos')}><summary>Impuestos, honorarios y gastos</summary>
       <div class="row3">${pct('ivaObra', 'IVA obra')}${pct('ivaHonorarios', 'IVA honorarios')}${pct('ggbi', 'GG + beneficio')}</div>
       <div class="row3">${pct('icio', 'ICIO')}${pct('tasas', 'Tasas')}${pct('ajd', 'AJD')}</div>
       ${tri('honorarios', 'Honorarios (% del PEM)', true)}
@@ -381,12 +454,27 @@ function supuestosHTML() {
       ${tri('acometidas', 'Acometidas (€)')}
       ${tri('seguros', 'Seguros y tasaciones (€)')}
     </details>
-    <details><summary>Normativa</summary>
+    <details data-exp="sup-norma"${abierto('sup-norma')}><summary>Normativa</summary>
       <label>Ordenanza<input type="text" data-norm="ordenanza" value="${esc(N.ordenanza)}"></label>
       <div class="row3">
-        <label>Edificabilidad (m²/m²)<input type="number" step="any" inputmode="decimal" data-norm="edificabilidad" value="${N.edificabilidad}"></label>
+        <label>Edificabilidad (m²/m²)${num('edificabilidad')}</label>
         <label>Ocupación (%)<input type="number" step="any" inputmode="decimal" data-norm="ocupacion" data-pct="1" value="${r2(N.ocupacion * 100)}"></label>
-        <label>Muro de fachada (m)<input type="number" step="any" inputmode="decimal" data-norm="muro" value="${N.muro}"></label>
+        <label>Muro de fachada (m)${num('muro')}</label>
+      </div>
+      <div class="row3">
+        <label>Plantas${num('plantas')}</label>
+        <label>Altura (m)${num('altura')}</label>
+        <label>Plazas / 100 m²${num('plazas')}</label>
+      </div>
+      <div class="row3">
+        <label>A la calle (m)${num('retCalle')}</label>
+        <label>A los lados (m)${num('retLindero')}</label>
+        <label>Al fondo (m)${num('retFondo')}</label>
+      </div>
+      <div class="row3">
+        <label>Tejado, mínimo (°)${num('pendienteMin')}</label>
+        <label>Tejado, máximo (°)${num('pendienteMax')}</label>
+        <label>m² por coche${num('m2PorPlaza')}</label>
       </div>
     </details>
     <div class="btn-row"><button class="ghost" id="precios-partida">Volver a todos los precios de partida</button></div>
@@ -394,12 +482,13 @@ function supuestosHTML() {
 }
 
 function pintarPresupuesto() {
+  recordarAbiertos($('#presupuesto'));
   const e = esc_();
   const t = r.resumen[e];
   $('#presupuesto').innerHTML = `
     ${subObra()}
     ${segEscenario()}
-    <p class="hint">Toca una partida para ver qué incluye y cambiar su cantidad o sus precios.</p>
+    <p class="hint">Toca una partida para ver qué compras en Contenida, Recomendada y Alta, y para cambiar su cantidad o sus precios.</p>
     ${GRUPOS.map(g => `<div class="card">
       <div class="card-head"><h2>${g.nombre}</h2><b class="num" id="sub-${g.id}">${fmtEur(r.subtotales[g.id][e])}</b></div>
       ${r.grupos[g.id].map(l => lineaHTML(l, e)).join('')}

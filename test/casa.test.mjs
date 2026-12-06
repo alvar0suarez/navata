@@ -2,7 +2,8 @@
 // cálculo «Estimación casa Madrid · 250 m² + sótano» (revisión del 6-12-2026).
 import { presupuesto, superficies, comprobaciones, huella, costeCalidad, faldon, areaSolar } from '../assets/js/casa/calculo.js';
 import { estadoInicial, mezclar } from '../assets/js/casa/estado.js';
-import { CALIDADES, PLANO } from '../assets/js/casa/modelo.js';
+import { CALIDADES, PLANO, PARTIDAS, NORMATIVA } from '../assets/js/casa/modelo.js';
+import { NIVELES, DECISIONES, ORDENANZA, IDEA_ESCENARIO } from '../assets/js/casa/explicaciones.js';
 
 let fails = 0;
 const ok = (name, cond, extra = '') => {
@@ -12,7 +13,12 @@ const ok = (name, cond, extra = '') => {
 const totales = s => presupuesto(s).resumen.map(r => Math.round(r.total));
 
 // La hoja tenía 98 m² de teja solar y ni huerto ni cuarto de IA, que llegaron con Energía.
+// En Contenida dejaba fuera los fancoils y la batería, y ponía la teja CIGS: ahora eso
+// se decide en Calidades y en Energía, y el escenario solo cambia el nivel.
 const comoHoja = s => {
+  s.precios.fancoils = [8000, 0, 12000];
+  s.precios.bateria = [600, 0, 900];
+  s.precios.tejaSolar = [290, 240, 300];
   s.energia.solar.area = 98;
   s.calidades.huerto = 'no';
   s.calidades.cuartoIA = 'no';
@@ -101,7 +107,55 @@ const m2 = conHuerto.energia.huerto.hoja + conHuerto.energia.huerto.fruto;
 ok('huerto y cuarto de IA en el sótano', dif === m2 * 350 + 4500 + 6000, dif);
 ok('coste del huerto en Calidades: equipos y cuarto', costeCalidad(CALIDADES.find(c => c.id === 'huerto'), presupuesto(conHuerto), 0) === m2 * 350 + 4500);
 const cont = presupuesto(estadoInicial());
-ok('Contenida: sin batería de momento', cont.linea.bateria.importes[1] === 0 && cont.linea.bateria.importes[0] > 0);
+ok('Contenida: una batería más sencilla, no ninguna', cont.linea.bateria.importes[1] === 15 * 450, cont.linea.bateria.importes[1]);
+ok('Contenida: fancoils solo en salón y dormitorio principal', cont.linea.fancoils.importes[1] === 4500);
+const ceros = PARTIDAS.filter(p => !p.porcentaje && p.precios.some(v => !(v > 0))).map(p => p.id);
+ok('ninguna partida vale 0 € en un escenario: lo que no se quiere se quita en Calidades', ceros.length === 0, ceros.join(', '));
+const cigs = estadoInicial();
+cigs.energia.solar.tecnologia = 'cigs';
+const rc = presupuesto(cigs), rm = presupuesto(estadoInicial());
+ok('la teja CIGS cuesta 50 €/m² menos en todos los escenarios',
+  [0, 1, 2].every(e => rm.linea.tejaSolar.efectivo[e] - rc.linea.tejaSolar.efectivo[e] === 50), rc.linea.tejaSolar.efectivo.join('/'));
+
+// ── lo que se explica de cada cosa ──
+const sinTexto = PARTIDAS.filter(p => !['cont', 'rec', 'alta'].every(k => NIVELES[p.id]?.[k]?.length > 20)).map(p => p.id);
+ok('cada partida dice qué compras en los tres escenarios', sinTexto.length === 0, sinTexto.join(', '));
+const sobran = Object.keys(NIVELES).filter(id => !PARTIDAS.some(p => p.id === id));
+ok('no hay textos de partidas que no existen', sobran.length === 0, sobran.join(', '));
+const sinDecision = CALIDADES.filter(c => !DECISIONES[c.id]?.gana || !DECISIONES[c.id]?.pierde).map(c => c.id);
+ok('cada calidad dice qué ganas y qué pierdes', sinDecision.length === 0, sinDecision.join(', '));
+const deMal = Object.entries(DECISIONES).filter(([, d]) => d.de && !NIVELES[d.de]).map(([id]) => id);
+ok('lo que va dentro de otra partida apunta a una que existe', deMal.length === 0, deMal.join(', '));
+ok('los tres escenarios tienen su idea', ['cont', 'rec', 'alta'].every(k => IDEA_ESCENARIO[k]?.length > 40));
+const ord = ORDENANZA(NORMATIVA);
+ok('la ordenanza, punto por punto, con sus cifras', ord.length >= 10 && ord.some(([k, v]) => k === 'Retranqueos' && v.includes('4 m a la calle')),
+  ord.find(([k]) => k === 'Retranqueos')?.[1]);
+
+// ── la ordenanza U3 (UA4) ──
+const chU3 = comprobaciones(estadoInicial());
+ok('ocupación: hasta el 50 %', chU3.limites.find(l => l.id === 'ocupacion').max === 252.5);
+const norma = id => chU3.normas.find(x => x.id === id);
+ok('plazas: 1,5 por cada 100 m² son 4, y en el garaje caben 2', norma('plazas').nivel === 'aviso'
+  && norma('plazas').texto.includes(', 4.') && norma('plazas').texto.includes('caben 2'), norma('plazas').texto);
+ok('el sótano que no es garaje podría contar: aviso', norma('sotano').nivel === 'aviso' && norma('sotano').texto.includes('342'), norma('sotano').texto);
+ok('tejado a 30°: dentro de 20-45°', norma('cubierta').nivel === 'ok');
+const plano15 = estadoInicial(); plano15.energia.solar.inclinacion = 15;
+ok('tejado a 15°: fuera de norma', comprobaciones(plano15).normas.find(x => x.id === 'cubierta').nivel === 'mal');
+const soloGaraje = estadoInicial();
+soloGaraje.plano.plantas[0].estancias = soloGaraje.plano.plantas[0].estancias.filter(e => e.tipo === 'garaje');
+ok('un sótano que es todo garaje no cuenta', comprobaciones(soloGaraje).normas.find(x => x.id === 'sotano').nivel === 'ok');
+
+// ── lo guardado antes de la información urbanística ──
+const v2 = JSON.parse(JSON.stringify(estadoInicial()));
+v2.version = 2;
+v2.normativa = { ordenanza: 'U3, por confirmar con la cédula urbanística', edificabilidad: 0.5, ocupacion: 0.30, muro: 0.3, anchoMinDormitorio: 2.5 };
+const m3 = mezclar(v2);
+ok('la normativa sin tocar pasa a la del Ayuntamiento', m3.normativa.ocupacion === 0.5 && m3.normativa.ordenanza.startsWith('U3 (UA4)')
+  && m3.normativa.retCalle === 4 && m3.normativa.altura === 6.5, JSON.stringify(m3.normativa));
+v2.normativa.ocupacion = 0.35;
+ok('la que cambiaste se respeta', mezclar(v2).normativa.ocupacion === 0.35);
+v2.version = 3; v2.normativa.ocupacion = 0.30;
+ok('una vez al día, un 30 % es tuyo', mezclar(v2).normativa.ocupacion === 0.30);
 
 // mover una estancia encima de otra salta como aviso
 const s2 = estadoInicial();

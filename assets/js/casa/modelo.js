@@ -38,13 +38,31 @@ export const SUPUESTOS = {
   contingencia: [0.08, 0.08, 0.08],
 };
 
+// Ordenanza Residencial Unifamiliar U3 de las Normas Subsidiarias de La Navata
+// (1988), en la unidad de actuación 4, según la información urbanística del
+// Ayuntamiento. Lo que significa cada punto, en explicaciones.js (ORDENANZA).
 export const NORMATIVA = {
-  ordenanza: 'U3, por confirmar con la cédula urbanística',
-  edificabilidad: 0.5,   // m² construidos por m² de parcela
-  ocupacion: 0.30,       // huella máxima sobre la parcela
+  ordenanza: 'U3 (UA4) · Normas Subsidiarias de La Navata, 1988',
+  edificabilidad: 0.5,   // m² construidos sobre rasante por m² de parcela
+  ocupacion: 0.50,       // huella máxima sobre la parcela
+  plantas: 2,            // sobre rasante
+  altura: 6.5,           // m sobre rasante
+  retCalle: 4,           // m de separación a la calle
+  retLindero: 3,         // m a los lados
+  retFondo: 3,           // m al fondo
+  pendienteMin: 20,      // grados de los faldones; prohibida la cubierta plana
+  pendienteMax: 45,
+  plazas: 1.5,           // plazas de aparcamiento por cada 100 m² construidos
+  m2PorPlaza: 20,        // en un garaje
+  parcelaMinima: 500,
+  frenteMinimo: 10,
   muro: 0.30,            // espesor de fachada para pasar del interior a la huella
   anchoMinDormitorio: 2.5,
 };
+
+// Lo que traía la normativa antes de la información urbanística: si un proyecto
+// guardado lo tiene igual, no lo tocaste y pasa a lo de ahora (estado.js).
+export const NORMATIVA_ANTERIOR = { ordenanza: 'U3, por confirmar con la cédula urbanística', ocupacion: 0.30 };
 
 // La energía: lo que se gasta, lo que da el tejado y cuánto cuesta. Los números
 // de partida son los míos (ver energia.js para el cálculo); todos se cambian en
@@ -107,6 +125,7 @@ export const GRUPOS = [
 ];
 
 const sup = k => c => c.sup[k];
+export const CIGS_MENOS = 50; // €/m² que cuesta menos la teja solar CIGS que la monocristalina
 const S = k => c => c.s.supuestos[k];
 
 // Una partida es: cantidad × precio, si está activa.
@@ -117,7 +136,7 @@ export const PARTIDAS = [
   // ── 1 · vivienda ──
   { id: 'estructura', grupo: 'vivienda', nombre: 'Estructura y envolvente prefabricada', ud: 'm²',
     cantidad: sup('construida'), origen: 'superficie construida', precios: [700, 600, 850],
-    nota: 'Muros, forjado, cubierta inclinada a dos aguas (faldón sur largo), fachada y aislamiento, con transporte, grúa y montaje. Para el máximo silencio, panel de hormigón o CLT.' },
+    nota: 'Muros, forjados, cubierta inclinada de teja con un faldón grande al sur, fachada revocada y aislamiento, con transporte, grúa y montaje. Para el máximo silencio, panel de hormigón o CLT.' },
   { id: 'ventanas', grupo: 'vivienda', nombre: 'Ventanales y ventanas (base)', ud: 'm²',
     cantidad: S('vidrio'), origen: 'm² de vidrio', precios: [780, 560, 950],
     nota: 'Aluminio con rotura de puente térmico (madera-aluminio en Alta), doble vidrio bajo emisivo con control solar, oscilobatientes y elevables muy estancas.' },
@@ -137,22 +156,25 @@ export const PARTIDAS = [
     cantidad: 1, precios: [27000, 22000, 34000], calidad: 'aerotermia',
     nota: 'Bomba de calor aire-agua, depósito de agua caliente y control por zonas. Unidad exterior silenciosa, lejos de dormitorios y vecinos.' },
   { id: 'fancoils', grupo: 'vivienda', nombre: 'Apoyo de frío (fancoils)', ud: 'ud',
-    cantidad: 1, precios: [8000, 0, 12000], calidad: 'fancoils',
+    cantidad: 1, precios: [8000, 4500, 12000], calidad: 'fancoils',
     nota: 'Salón y dormitorios: el suelo refrescante solo no basta en olas de calor.' },
   { id: 'vmc', grupo: 'vivienda', nombre: 'Ventilación con recuperador de calor', ud: 'ud',
     cantidad: 1, precios: [10000, 6000, 12000], calidad: 'vmc',
     nota: 'Doble flujo con filtros y silenciadores; conductos amplios para que no se oiga.' },
   { id: 'tejaSolar', grupo: 'vivienda', nombre: 'Teja solar en el faldón sur', ud: 'm²',
-    cantidad: c => c.energia.area, origen: 'Energía (todo el faldón sur o lo que pongas)', precios: [290, 240, 300], calidad: 'tejaSolar',
-    nota: 'Teja Borja SOLAR FLAT-5XL monocristalina, 143 Wp/m². Lo que produce, en Energía. Precio: sobrecoste frente a la teja plana normal, ya incluida en la envolvente. Contenida: versión CIGS, 102 Wp/m².' },
+    cantidad: c => c.energia.area, origen: 'Energía (todo el faldón sur o lo que pongas)', precios: [290, 290, 300], calidad: 'tejaSolar',
+    // La tecnología se elige en Energía, que es donde cambia lo que produce: la
+    // CIGS (102 Wp/m²) cuesta unos 50 €/m² menos en todos los escenarios.
+    precio: (c, e, pr) => pr[e] - (c.s.energia.solar.tecnologia === 'cigs' ? CIGS_MENOS : 0),
+    nota: 'Teja Borja SOLAR FLAT-5XL, monocristalina (143 Wp/m²) o CIGS (102 Wp/m²), según elijas en Energía. Precio: sobrecoste frente a la teja plana normal, ya incluida en la envolvente.' },
   { id: 'inversor', grupo: 'vivienda', nombre: 'Inversor híbrido con respaldo', ud: 'ud',
     cantidad: 1, precios: [3500, 3500, 4500],
     activa: c => c.si('tejaSolar'),
     nota: 'Trifásico, de 15 kW como máximo (sin permisos de acceso y conexión), con salida de respaldo para los circuitos críticos. Sin teja solar, nada.' },
   { id: 'bateria', grupo: 'vivienda', nombre: 'Batería', ud: 'kWh',
-    cantidad: c => c.energia.bateria, origen: 'Energía', precios: [600, 0, 900],
+    cantidad: c => c.energia.bateria, origen: 'Energía', precios: [600, 450, 900],
     activa: c => c.si('tejaSolar') && c.si('bateria'),
-    nota: 'Litio-ferrofosfato de alto voltaje, ampliable por módulos. El tamaño, en Energía. Contenida: sin batería de momento; el inversor ya la admite.' },
+    nota: 'Litio-ferrofosfato, ampliable por módulos. El tamaño, en Energía. Si no la quieres de momento, quítala en Calidades: el inversor ya la admite.' },
   { id: 'cargadores', grupo: 'vivienda', nombre: 'Cargadores de coche eléctrico', ud: 'ud',
     cantidad: c => c.energia.coches, origen: 'Energía: uno por coche eléctrico', precios: [1500, 900, 2500], calidad: 'cargadores',
     nota: 'Trifásicos de 11 kW con gestión dinámica de potencia y modo solar.' },
@@ -293,6 +315,8 @@ export const CALIDADES = [
     porque: 'No mejoran el día a día: mejor invertir en envolvente, sol y aire.' },
   { id: 'unidadExterior', nombre: 'Unidad exterior de aerotermia silenciosa', incluido: 'Incluida en la aerotermia', recomendado: 'si', inicial: 'si',
     porque: 'Modelo de bajo ruido, lejos de dormitorios y del vecino: en una urbanización tranquila se nota.' },
+  { id: 'radon', nombre: 'Protección frente al radón', incluido: 'Incluida en la losa y la impermeabilización', recomendado: 'si', inicial: 'si',
+    porque: 'Galapagar es zona II de radón (CTE DB HS6): barrera bajo la losa y por los muros, y además cámara ventilada o despresurización del terreno. En un sótano con gimnasio y huerto es lo que mantiene sano el aire.' },
   { id: 'huerto', nombre: 'Huerto hidropónico en el sótano', recomendado: 'si', inicial: 'si',
     coste: (r, e) => r.linea.huerto.cantidad * r.linea.huerto.efectivo[e] + r.linea.cuartoHuerto.efectivo[e],
     porque: 'Verdura de hoja todo el año a un paso de la cocina. Gasta mucha luz: en Energía ves cuántos m² necesitas para lo que coméis y lo que cuesta cada kilo.' },
@@ -354,12 +378,12 @@ export const PLANO = {
 // Lo que hay que ir haciendo, por fases.
 export const PASOS = [
   { fase: 'Parcela y normativa', pasos: [
-    { id: 'cedula', titulo: 'Pedir la cédula urbanística',
-      detalle: 'Al Ayuntamiento de Galapagar. Confirma ordenanza, edificabilidad, ocupación, altura, retranqueos y si exigen pizarra en cubierta.' },
+    { id: 'cedula', titulo: 'Información urbanística (cédula)',
+      detalle: 'Por escrito al Ayuntamiento (Urbanismo). Confirma ordenanza, edificabilidad, ocupación, altura, retranqueos, cubierta y materiales. Lo que dice, en Resumen › Superficies y normativa.' },
     { id: 'topografia', titulo: 'Levantamiento topográfico',
       detalle: 'Con la app de topografía de al lado: cotas, árboles y fotos. El arquitecto lo necesitará para el encaje y el vaciado.' },
     { id: 'geotecnico', titulo: 'Estudio geotécnico',
-      detalle: 'Unos 1.500-2.500 €. Dice si hay roca o agua bajo el sótano y define la cimentación.' },
+      detalle: 'Unos 1.500-2.500 €. Dice si hay roca o agua bajo el sótano, cuánto cuesta excavar y cómo cimentar. Con sótano, es lo primero: la roca puede mover el presupuesto decenas de miles de euros.' },
     { id: 'acometidas', titulo: 'Comprobar acometidas',
       detalle: 'Agua del Canal, saneamiento y luz trifásica: distancia a las redes y coste de enganche.' },
     { id: 'arboles', titulo: 'Árboles: qué se queda y qué no',
@@ -375,7 +399,7 @@ export const PASOS = [
     { id: 'arquitecto', titulo: 'Elegir arquitecto',
       detalle: 'Proyecto básico, de ejecución y dirección de obra. Algunos fabricantes incluyen parte.' },
     { id: 'anteproyecto', titulo: 'Anteproyecto',
-      detalle: 'Encaje en la parcela, cubierta a dos aguas con faldón sur largo para la teja solar.' },
+      detalle: 'Encaje en la parcela con los retranqueos, cubierta inclinada de 20 a 45° (una o dos aguas, o volúmenes con faldones a distinta altura) con un faldón grande hacia el sur para la teja solar.' },
     { id: 'energia', titulo: 'Cerrar la energía: tejado, batería, huerto e IA',
       detalle: 'En Energía: cuánto gastas, cuánto da el tejado y qué potencia contratar. Al instalador, el cuadro con reserva para el clúster y el huerto, y tubos libres del tejado al cuarto de instalaciones.' },
   ] },

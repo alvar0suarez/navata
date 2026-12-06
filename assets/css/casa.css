@@ -210,3 +210,30 @@ details.finos>summary{font-size:12.5px;padding:8px 0 4px}
 .nombre-coche{flex:1;min-width:0;font-weight:600}
 details.ajustes .row3{align-items:end}
 #energia .fila span:last-child{white-space:normal}
+
+/* ── qué compras en cada escenario ── */
+details.exp{margin-top:4px}
+details.exp>summary{font-size:12.5px;padding:8px 0 2px}
+.niveles{display:grid;gap:6px;margin:8px 0 0}
+.nivel{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg2)}
+.nivel.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.nivel-cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12.5px;margin-bottom:3px}
+.nivel-cab span{font-variant-numeric:tabular-nums;color:var(--txt2);text-align:right}
+.nivel p{margin:0;font-size:12.5px;line-height:1.45}
+.nota-clave,.nota-norma{font-size:12.5px;line-height:1.45;margin:6px 0 0;padding:7px 10px;border-radius:9px}
+.nota-clave{background:var(--panel2)}
+.nota-norma{background:rgba(240,163,94,.12);border:1px solid rgba(240,163,94,.35)}
+.gana-pierde p{margin:6px 0 0;font-size:12.5px;line-height:1.45}
+.pl-niveles{margin-bottom:10px}
+.idea-esc{margin:10px 0 0}
+
+/* ── la ordenanza ── */
+.normas{list-style:none;margin:10px 0 0;padding:0}
+.normas li{display:flex;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px;line-height:1.45}
+.normas .ico{flex:0 0 18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.normas li.ok .ico{background:rgba(94,225,160,.15);color:var(--accent2)}
+.normas li.aviso .ico{background:rgba(240,163,94,.15);color:var(--warn)}
+.normas li.mal .ico{background:rgba(229,100,107,.15);color:var(--danger)}
+dl.ordenanza{margin:4px 0 0}
+dl.ordenanza dt{font-weight:600;font-size:12.5px;margin-top:9px}
+dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt2)}
