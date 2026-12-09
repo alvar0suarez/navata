@@ -93,6 +93,14 @@ await p.click('[data-v3-dia="6-21"]');
 await p.waitForTimeout(200);
 d = await ds();
 ok('el sol cambia con el día y la hora', d.sol !== solAntes && /21 de junio, 18:00/.test(await p.textContent('[data-v3-hora-txt]')), `${solAntes} → ${d.sol}`);
+// de noche: luz de luna y las ventanas encendidas, no una pantalla negra
+await p.$eval('[data-v3-hora]', i => { i.value = '22'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+await p.waitForTimeout(400);
+ok('a las 22:00 es de noche', (await ds()).noche === '1' && /de noche/.test(await p.textContent('[data-v3-hora-txt]')));
+const fotoNoche = await p.locator('#plano-3d').screenshot({ path: `${OUT}/casa-3d-noche.png` });
+ok('y la casa se ve (no se queda en negro)', fotoNoche.length > 40000, `${fotoNoche.length} B`);
+await p.$eval('[data-v3-hora]', i => { i.value = '18'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+await p.waitForTimeout(200);
 
 // la foto
 const [descarga] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), p.click('[data-v3-foto]')]);

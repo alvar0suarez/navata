@@ -616,3 +616,102 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 a.btn.primary{background:var(--accent);border-color:var(--accent);color:#06121c;font-weight:650}
 .campo{display:flex;flex-direction:column;gap:4px;font-size:13px;margin:8px 0}
 .campo textarea,.campo input,.campo select{width:100%;box-sizing:border-box}
+
+/* ── el editor del plano, a pantalla completa ── */
+.entrar-editor{width:100%;margin:2px 0 8px;padding:11px;font-size:14.5px}
+.plano-wrap.editando{position:fixed;inset:0;z-index:50;background:var(--bg);padding-top:var(--safe-t,0px);padding-bottom:var(--safe-b,0px)}
+.plano-wrap.editando .plano-barra{display:none}
+.ed-barra{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--bg2);border-bottom:1px solid var(--line)}
+.ed-barra[hidden]{display:none}
+.ed-barra .ed-listo{padding:8px 12px;font-size:13.5px;white-space:nowrap}
+.ed-barra .ed-plantas{flex:1;min-width:0;padding:2px}
+.ed-barra .ed-plantas button{padding:7px 4px;font-size:12.5px}
+.ed-barra .icon-btn{flex:none}
+.ed-barra .icon-btn[disabled]{opacity:.35}
+.plano-wrap.editando .plano-panel{max-height:46%;padding:8px 10px 10px}
+.hoja-cab{display:flex;align-items:baseline;gap:8px;font-size:13.5px;margin-bottom:6px}
+.hoja-cab b{flex:none}
+.hoja-cab span{flex:1;min-width:0;color:var(--txt2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hoja-cab button{flex:none;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.revision .hoja-cab span{white-space:normal;line-height:1.35}
+.ed-acciones{display:flex;flex-wrap:wrap;gap:6px}
+.ed-acciones button{flex:1 1 auto;padding:9px 10px;font-size:13px;white-space:nowrap}
+.hoja-ed .chips-estancias{padding-top:6px}
+.editor-estancia .ed-fila #est-ok{flex:none;padding:9px 12px;white-space:nowrap}
+.editor-estancia .piezas{display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:4px}
+.editor-estancia .piezas button{padding:3px 8px;font-size:11.5px}
+.editor-estancia .piezas button.on{border-color:var(--accent);color:var(--accent)}
+.aviso-pisa p{margin:0 0 4px}
+.aviso-pisa .ed-acciones button{flex:0 1 auto}
+
+/* las asas, las guías y las distancias */
+.asas{pointer-events:none}
+.asa{pointer-events:all;cursor:grab;touch-action:none}
+.asa .asa-toque{fill:transparent;stroke:none}
+.asa .asa-ver{fill:#fff;stroke:#06121c;stroke-width:.05}
+.asa.esquina .asa-ver{fill:var(--accent)}
+.sala.pieza rect{stroke:none}
+.sala.pieza.sel rect{stroke:none;fill-opacity:.38}
+.sala.activa rect{fill-opacity:.48}
+.borde-pieza line{stroke:currentColor;stroke-width:.06;color:#8fa1b3;pointer-events:none}
+.borde-pieza.sel line{color:#fff;stroke-width:.1}
+.borde-pieza.choca line{color:var(--danger);stroke-dasharray:.25 .15}
+.guia{stroke:var(--accent);stroke-width:.04;stroke-dasharray:.3 .18;opacity:.9;pointer-events:none}
+.guia.otra{stroke:#e879f9}
+.cota.distancia line{stroke:var(--accent)}
+.cota.distancia text{fill:var(--accent)}
+.cota.distancia.fachada line{stroke:#f2c94c}
+.cota.distancia.fachada text{fill:#f2c94c}
+.fantasma.hueco{stroke:#3d4a59}
+#plano-svg.editando .fantasma{stroke:#6b7d90;stroke-width:.05;stroke-dasharray:.2 .24;opacity:.5}
+#plano-svg.editando.moviendo .fantasma{opacity:.95}
+.rotulo-puerta{fill:#f2c94c;font-family:system-ui,sans-serif;font-weight:700;text-anchor:middle;dominant-baseline:middle;pointer-events:none;paint-order:stroke;stroke:#0a0e13;stroke-width:.06px}
+.rumbo-plano.lado-calle{fill:#f2c94c;opacity:1}
+.rumbo-plano.lado-fondo{fill:#7ddc9a}
+.rumbo-plano.lado-izquierda,.rumbo-plano.lado-derecha{fill:#9aa7b4}
+
+/* la revisión: cada cambio con su número, donde pasa */
+.cambio circle{fill:var(--warn);stroke:#0a0e13;stroke-width:.05}
+.cambio text{fill:#0a0e13;font-family:system-ui,sans-serif;font-weight:800;text-anchor:middle;pointer-events:none}
+.cambio.aviso circle{fill:var(--danger)}
+.cambio.elegido circle{stroke:#fff;stroke-width:.1}
+.cambio{cursor:pointer}
+.cambio-marco{fill:none;stroke:#fff;stroke-width:.12;stroke-dasharray:.3 .15;pointer-events:none}
+#plano-svg.revisando .sala{cursor:default}
+.revision .cambios{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:4px;max-height:34vh;overflow:auto}
+.revision .cambios li{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:1px solid var(--line);border-radius:10px;font-size:13px;cursor:pointer}
+.revision .cambios li b{flex:none;width:22px;height:22px;border-radius:11px;background:var(--warn);color:#0a0e13;display:flex;align-items:center;justify-content:center;font-size:12px}
+.revision .cambios li.aviso b{background:var(--danger)}
+.revision .cambios li.menores b{background:var(--panel2);color:var(--txt2)}
+.revision .cambios li.on{border-color:var(--accent)}
+.revision .cambios li small{display:block;color:var(--txt2);font-size:11px}
+
+/* bocetos */
+.bocetos .boceto{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--line);border-radius:10px;margin-bottom:5px}
+.bocetos .boceto>div{flex:1;min-width:0}
+.bocetos .boceto b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bocetos .boceto small{color:var(--txt2);font-size:11.5px}
+.bocetos .boceto.on{border-color:var(--accent)}
+.versiones-boceto{margin:0 0 8px}
+.versiones-boceto>summary{font-size:13px}
+.versiones-boceto .version{display:flex;align-items:center;gap:8px}
+.versiones-boceto .version>div{flex:1;min-width:0}
+.versiones-boceto .version b{display:block;font-size:12.5px;font-weight:500;line-height:1.35;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.versiones-boceto .version small{color:var(--txt2);font-size:11.5px}
+.versiones-boceto .version button{flex:none;padding:6px 10px;font-size:12.5px}
+button:disabled{opacity:.45;cursor:default}
+
+/* la IA */
+.ia p{font-size:13px;margin:0 0 8px}
+.ia a{color:var(--accent)}
+.ia-pensando{font-size:14px}
+.girando{display:inline-block;animation:gira 1.6s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+
+/* 🩺 el diagnóstico: una hoja encima de todo */
+.diag-btn{margin-left:auto;font-size:16px}
+.diag{position:fixed;inset:0;z-index:85;background:rgba(5,8,12,.72);display:flex;align-items:flex-end;justify-content:center;padding:10px 10px calc(10px + var(--safe-b,0px))}
+.diag[hidden]{display:none}
+.diag-caja{width:100%;max-width:560px;background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.diag-caja b{font-size:15px}
+.diag-caja textarea{width:100%;font-size:15px}

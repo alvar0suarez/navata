@@ -135,10 +135,13 @@ function cliente(cfg, buscar = fetch) {
       return { existe: true, sha: j.sha, texto: deBase64(j.content) };
     },
     async escribir(ruta, texto, sha, mensaje) {
+      return this.escribirCrudo(ruta, aBase64(texto), sha, mensaje);
+    },
+    async escribirCrudo(ruta, base64, sha, mensaje) {
       const r = await pedir(`/contents/${ruta}`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message: mensaje, content: aBase64(texto), ...(sha ? { sha } : {}) }),
+        body: JSON.stringify({ message: mensaje, content: base64, ...(sha ? { sha } : {}) }),
       });
       if (r.status === 409 || r.status === 422) throw new ErrorGitHub('Ha cambiado en GitHub mientras tanto', 409);
       if (!r.ok) throw await explicar(r);
@@ -148,6 +151,20 @@ function cliente(cfg, buscar = fetch) {
 }
 
 const marca = () => new Date().toISOString().replace(/[:.]/g, '-');
+
+/**
+ * Sube ficheros nuevos (el diagnóstico: perfil/diagnostico/…), sin fundir: cada uno con
+ * su nombre de fecha y hora, no pisa nada. `ficheros`: [{ruta, base64}]. Devuelve las rutas.
+ */
+export async function subirFicheros(cfg, ficheros, mensaje, { buscar = fetch } = {}) {
+  const gh = cliente(cfg, buscar);
+  const hechas = [];
+  for (const f of ficheros) {
+    await gh.escribirCrudo(f.ruta, f.base64, null, mensaje);
+    hechas.push(f.ruta);
+  }
+  return hechas;
+}
 
 /**
  * Sincroniza un fichero: trae, funde, escribe aquí si cambió y sube si hace falta.

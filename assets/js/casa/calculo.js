@@ -98,13 +98,14 @@ export function comprobaciones(s, sup = superficies(s)) {
   const normas = normasDeLaCasa(s, sup, n, maxEdif);
   for (const p of s.plano.plantas) {
     for (const e of p.estancias) {
-      if (e.tipo === 'dormir' && Math.min(e.w, e.h) < n.anchoMinDormitorio)
+      // una pieza de un dormitorio en L (su entrada) no es el dormitorio: se mira la principal
+      if (e.tipo === 'dormir' && !e.de && Math.min(e.w, e.h) < n.anchoMinDormitorio)
         avisos.push({ planta: p.id, estancia: e.id,
           texto: `${e.nombre} (${p.nombre.toLowerCase()}): ${fmtN(Math.min(e.w, e.h), 2)} m de ancho, estrecho para un dormitorio` });
     }
     const es = p.estancias;
     for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) {
-      if (solape(es[i], es[j]) > 0.01)
+      if (solape(es[i], es[j]) > 0.01 && (es[i].de || es[i].id) !== (es[j].de || es[j].id))
         avisos.push({ planta: p.id, estancia: es[i].id,
           texto: `${es[i].nombre} y ${es[j].nombre} se pisan (${p.nombre.toLowerCase()})` });
     }

@@ -681,6 +681,7 @@ export function crearVista3d(o) {
   const ver = {
     vista: 'calle', capas: { tejado: true, cotas: false, valla: true, vecinos: true, foto: true },
     mes: hoy.getMonth() + 1, dia: hoy.getDate(), hora: Math.min(19, Math.max(9, hoy.getHours() || 13)),
+    auto: true, // la hora la puso la app: si a esa hora es de noche, se abre a mediodía
   };
   let renderer = null, scene, camera, controles, sky, skyEnv, pmrem, sol, hemi, env = null;
   let tx = null, mat = null, obra = null, clave = '', vol = null, activo = false, raf = 0, sucio = true;
@@ -877,7 +878,8 @@ export function crearVista3d(o) {
   function ponerSol() {
     if (!vol) return;
     const anio = new Date().getFullYear();
-    const p = solA(anio, ver.mes, ver.dia, ver.hora, vol.g.lat, vol.g.lon);
+    let p = solA(anio, ver.mes, ver.dia, ver.hora, vol.g.lat, vol.g.lon);
+    if (ver.auto && p.altura < 4) { ver.hora = 13; ver.auto = false; p = solA(anio, ver.mes, ver.dia, ver.hora, vol.g.lat, vol.g.lon); }
     const alt = p.altura * Math.PI / 180, az = p.acimut * Math.PI / 180;
     const dir = new T.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
     for (const s of [sky, skyEnv]) {
@@ -888,12 +890,38 @@ export function crearVista3d(o) {
     }
     skyEnv.material.uniforms.showSunDisc && (skyEnv.material.uniforms.showSunDisc.value = 0);
     const arriba = p.altura > 0;
-    sol.visible = arriba;
-    sol.position.copy(sol.target.position).addScaledVector(dir, 120);
-    const calido = Math.max(0, Math.min(1, (p.altura - 4) / 30));
-    sol.color.setRGB(1, 0.78 + 0.2 * calido, 0.58 + 0.38 * calido);
-    sol.intensity = arriba ? 1.2 + 2.4 * Math.min(1, p.altura / 25) : 0;
-    hemi.intensity = arriba ? 0.45 + 0.35 * Math.min(1, p.altura / 30) : 0.12;
+    // De noche, la luna y el cielo azul oscuro, con las ventanas encendidas: que la casa se vea.
+    // (Solo con el sol, de noche todo era negro.)
+    const noche = !arriba;
+    const penumbra = Math.max(0, Math.min(1, (p.altura + 6) / 6)); // crepúsculo: de -6° a 0°
+    sky.visible = !noche;
+    // (el three.js de la app no exporta Color: se saca del de una luz)
+    scene.background = noche ? hemi.color.clone().setRGB(0.05 + 0.1 * penumbra, 0.09 + 0.12 * penumbra, 0.17 + 0.16 * penumbra) : null;
+    sol.visible = true;
+    if (noche) {
+      // la luna, alta y del lado contrario al sol
+      const la = 38 * Math.PI / 180, lz = az + Math.PI;
+      const dl = new T.Vector3(Math.sin(lz) * Math.cos(la), Math.sin(la), -Math.cos(lz) * Math.cos(la));
+      sol.position.copy(sol.target.position).addScaledVector(dl, 120);
+      sol.color.setRGB(0.68, 0.76, 1);
+      sol.intensity = 0.55 + 0.4 * penumbra;
+      hemi.color.setRGB(0.5, 0.6, 0.85); hemi.groundColor.setRGB(0.18, 0.2, 0.25);
+      hemi.intensity = 0.6 + 0.3 * penumbra;
+    } else {
+      sol.position.copy(sol.target.position).addScaledVector(dir, 120);
+      const calido = Math.max(0, Math.min(1, (p.altura - 4) / 30));
+      sol.color.setRGB(1, 0.78 + 0.2 * calido, 0.58 + 0.38 * calido);
+      sol.intensity = 1.2 + 2.4 * Math.min(1, p.altura / 25);
+      hemi.color.setHex(0xd6e6ff); hemi.groundColor.setHex(0x7d6f55);
+      hemi.intensity = 0.45 + 0.35 * Math.min(1, p.altura / 30);
+    }
+    if (mat?.vidrio) {
+      mat.vidrio.emissive.setRGB(noche ? 1 : 0, noche ? 0.78 : 0, noche ? 0.48 : 0);
+      mat.vidrio.emissiveIntensity = noche ? 0.9 : 0;
+      mat.vidrio.opacity = noche ? 0.82 : 0.32;
+      mat.vidrio.needsUpdate = true;
+    }
+    contenedor.dataset.noche = noche ? '1' : '0';
     // el reflejo de los vidrios: el mismo cielo, sin el disco del sol
     const cielo = new T.Scene();
     cielo.add(skyEnv);
@@ -979,6 +1007,22 @@ export function crearVista3d(o) {
     contenedor.dataset.fotos = String(fotos);
     const ok = await o.guardarFoto(nombre, blob);
     if (ok) o.toast('Foto guardada');
+  }
+
+  /** Lo que se ve, para el diagnóstico (diagnostico.js): un JPEG de `ancho` px, sin guardarlo. */
+  async function captura(ancho = 1200) {
+    if (!renderer || !vol) return null;
+    const w0 = contenedor.clientWidth, h0 = contenedor.clientHeight, pr = renderer.getPixelRatio();
+    const W = ancho, H = Math.round(W * h0 / Math.max(1, w0));
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H; camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+    const blob = await new Promise(res => renderer.domElement.toBlob(res, 'image/jpeg', 0.85));
+    renderer.setPixelRatio(pr);
+    medir();
+    renderer.render(scene, camera);
+    return blob;
   }
 
   async function traer(manual) {
@@ -1127,6 +1171,7 @@ export function crearVista3d(o) {
   panel.addEventListener('input', ev => {
     if (!activo || !ev.target.matches('[data-v3-hora]')) return;
     ver.hora = +ev.target.value;
+    ver.auto = false;
     const p = ponerSol();
     const txt = panel.querySelector('[data-v3-hora-txt]');
     if (txt && p) txt.textContent = `${ver.dia} de ${MES[ver.mes - 1]}, ${hhmm(ver.hora)} · ${p.altura > 0 ? `sol a ${Math.round(p.altura)}°, del ${rumboLargo(p.acimut)}` : 'de noche'}`;
@@ -1152,7 +1197,7 @@ export function crearVista3d(o) {
       cancelAnimationFrame(raf);
       if (activo) { medir(); raf = requestAnimationFrame(bucle); }
     },
-    irA, foto, entrarEn, salirDeCasa,
+    irA, foto, captura, entrarEn, salirDeCasa,
     estado: () => ({ ...ver, listo: !!vol }),
   };
 }
