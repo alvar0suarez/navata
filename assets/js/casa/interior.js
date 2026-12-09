@@ -3,6 +3,7 @@
 //
 // El plano no dibuja tabiques ni puertas ni muebles: se deciden aquí con reglas de
 // sentido común, como en un primer tanteo de arquitecto, para poder recorrer la casa:
+//   · las piezas de una misma estancia (una L, piezas.js), sin tabique entre ellas;
 //   · salón, comedor, cocina y rincones de estar, abiertos entre sí (sin tabique);
 //   · pasillo, recibidor y escalera, abiertos entre sí;
 //   · la escalera no abre puertas a un cuarto (darían a mitad de un tramo), y la volada
@@ -15,6 +16,7 @@
 // vista3d.js; se prueba en test/interior.test.mjs.
 
 import { claseDe, huecosDe, alturasDe } from './volumen.js';
+import { mismaEstancia, estanciaDe } from './piezas.js';
 
 const r2 = v => Math.round(v * 100) / 100;
 const TOL = 0.16;
@@ -39,6 +41,7 @@ export function paredComun(a, b, min = 0.3) {
 
 /** Qué hay entre dos estancias: 'abierto', 'paso' (hueco ancho), 'puerta', 'barandilla' o 'muro'. */
 export function entreDos(a, b) {
+  if (mismaEstancia(a, b)) return 'abierto';
   const ka = claseDe(a), kb = claseDe(b);
   // junto a la doble altura: barandilla si es de paso o de estar; un dormitorio o un baño, con su pared
   if (ka === 'hueco' || kb === 'hueco') {
@@ -213,6 +216,7 @@ export function mueblesDe(s, c, planta, { huecos = huecosDe(s, c), tabiques = nu
   const tab = tabiques || tabiquesDe(est).tabiques;
   const out = [];
   for (const e of est) {
+    if (e.de) continue; // los muebles, en la pieza principal de cada estancia
     const k = claseDe(e);
     const ls = lados(e);
     const ocu = ocupados(e, c, huecos, tab, suelo);
@@ -352,6 +356,7 @@ export function miradoresDe(s, c, huecos = huecosDe(s, c), alt = alturasDe(s)) {
   const suelo = { sotano: alt.sotano, baja: alt.suelo, alta: alt.sueloAlta };
   for (const p of s.plano.plantas) {
     const { tabiques } = tabiquesDe(p.estancias);
+    const desde = out.length;
     for (const e of p.estancias) {
       if (claseDe(e) === 'hueco') continue;
       const z = suelo[p.id] + 1.6;
@@ -381,6 +386,15 @@ export function miradoresDe(s, c, huecos = huecosDe(s, c), alt = alturasDe(s)) {
         out.push({ id: e.id, nombre: e.nombre, planta: p.id, x: r2(q[0]), y: r2(q[1]), z: r2(z), mira: mira.map(r2), ventana: false });
       }
     }
+    // una estancia en varias piezas (piezas.js), un sitio: el de la ventana o el de su pieza principal
+    const deLaPlanta = out.splice(desde);
+    const porEstancia = new Map();
+    for (const m of deLaPlanta) {
+      const id = estanciaDe(p.estancias.find(e => e.id === m.id));
+      const ya = porEstancia.get(id);
+      if (!ya || (m.ventana && !ya.ventana) || (m.ventana === ya.ventana && m.id === id)) porEstancia.set(id, { ...m, id });
+    }
+    out.push(...porEstancia.values());
   }
   return out;
 }

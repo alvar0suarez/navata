@@ -116,7 +116,9 @@ export function patronesDe(s, vol, { anio = 2027 } = {}) {
   // 5. Luz natural en todo lo que se vive.
   if (vol) {
     const vivideras = ['salon', 'comedor', 'cocina', 'estancia', 'lectura', 'despacho', 'dormitorio', 'principal'];
-    const oscuras = [...baja, ...alta].filter(e => vivideras.includes(claseDe(e)) && !tramos(e, c).some(t => t.hasta - t.desde >= 0.9));
+    // una estancia en varias piezas tiene luz si la tiene cualquiera de ellas
+    const conLuz = new Set([...baja, ...alta].filter(e => tramos(e, c).some(t => t.hasta - t.desde >= 0.9)).map(e => e.de || e.id));
+    const oscuras = [...baja, ...alta].filter(e => !e.de && vivideras.includes(claseDe(e)) && !conLuz.has(e.id));
     add('luz', 'Todo lo que se vive tiene ventana', !oscuras.length, oscuras.length
       ? `Sin fachada (sin ventana): ${oscuras.map(e => e.nombre).join(', ')}.`
       : 'Cada estancia donde se está, se duerme o se trabaja toca una fachada.');

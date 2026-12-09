@@ -155,9 +155,26 @@ ok('y se puede volver a la rasante', (await ter()).subida === 0);
 await p.click('[data-planta="baja"]');
 const rot = await p.$eval('#plano-svg .norte', g => g.getAttribute('transform'));
 ok('el norte del plano es el de la parcela', rot.includes('rotate(-210)'), rot);
-const rumbos = await p.$$eval('#plano-svg .rumbo-plano', n => n.map(x => x.textContent));
-ok('y cada lado de la casa dice hacia dónde mira', rumbos.join(' ') === 'ESE NNE ONO SSO', rumbos.join(' '));
+const lados = await p.$$eval('#plano-svg [data-lado-plano]', n => Object.fromEntries(n.map(x => [x.dataset.donde, x.textContent])));
+ok('cada lado de la casa dice qué hay, a cuánto y hacia dónde mira: la calle abajo', /^Calle · a [\d,]+ m · NNE$/.test(lados.abajo || '')
+  && /^Jardín · a [\d,]+ m · SSO$/.test(lados.arriba || '') && /^Lindero izquierdo.*ESE$/.test(lados.izquierda || '') && /^Lindero derecho.*ONO$/.test(lados.derecha || ''),
+  JSON.stringify(lados));
 await p.screenshot({ path: `${OUT}/casa-plano-norte.png` });
+// el editor, mirado desde la calle: ⟳ la pone a la izquierda, y se recuerda
+await p.click('[data-ed-entrar]');
+ok('en el editor, la calle abajo y la puerta rotulada', (await p.$eval('#plano-svg [data-lado-plano][data-donde="abajo"]', el => el.textContent)).startsWith('Calle')
+  && await p.$('#plano-svg [data-rotulo="puerta"]') !== null);
+await p.click('#ed-girar');
+ok('⟳ pone la calle a la izquierda', (await p.$eval('#plano-svg [data-lado-plano][data-donde="izquierda"]', el => el.textContent)).startsWith('Calle')
+  && await p.evaluate(() => localStorage.getItem('navata.plano.calle')) === 'izquierda');
+ok('girar no es un espejo: el jardín, enfrente', (await p.$eval('#plano-svg [data-lado-plano][data-donde="derecha"]', el => el.textContent)).startsWith('Jardín'));
+await p.screenshot({ path: `${OUT}/casa-editor-calle-izquierda.png` });
+await p.click('#ed-girar');
+ok('y vuelve abajo', await p.evaluate(() => localStorage.getItem('navata.plano.calle')) === 'abajo');
+await p.click('#ed-listo');
+await p.waitForTimeout(150);
+if (await p.$('[data-rev-descartar]')) await p.click('[data-rev-descartar]');
+ok('«Listo» sale del editor', !(await p.$eval('.plano-wrap', el => el.classList.contains('editando'))));
 
 // distribuciones: la de ahora y otra guardada; cambiar no pierde ninguna
 await p.waitForTimeout(600); // lo último que se cambió, ya guardado

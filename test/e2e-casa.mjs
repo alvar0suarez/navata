@@ -23,6 +23,18 @@ p.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text(
 p.on('dialog', d => d.accept());
 const ok = (n, c, x = '') => console.log((c ? ' ok  ' : 'FAIL ') + n + (x ? ' — ' + x : '')) || (c ? 0 : errs.push(n));
 const euros = t => Number(t.replace(/[^\d]/g, ''));
+// El editor del plano va a pantalla completa: para seguir con lo de debajo, se sale con «Listo»
+// (y se descarta lo que proponga la revisión, para que el plano quede como lo dejó la prueba).
+const editando = () => p.$eval('.plano-wrap', el => el.classList.contains('editando')).catch(() => false);
+const salirDelEditor = async () => {
+  if (!(await editando())) return;
+  if (await p.$('[data-rev-descartar]')) { await p.click('[data-rev-descartar]'); await p.waitForTimeout(80); }
+  if (!(await editando())) return;
+  await p.click('#ed-listo');
+  await p.waitForTimeout(120);
+  if (await p.$('[data-rev-descartar]')) { await p.click('[data-rev-descartar]'); await p.waitForTimeout(80); }
+};
+const abrirMas = () => p.$eval('[data-exp="mas-estancia"]', d => { d.open = true; });
 
 const base = (process.env.APP_URL || 'http://127.0.0.1:8899/index.html').replace(/index\.html$/, '');
 await p.goto(base + 'casa.html', { waitUntil: 'networkidle' });
@@ -205,7 +217,10 @@ await p.fill('[data-est="w"]', '3.6');
 await p.dispatchEvent('[data-est="w"]', 'change');
 await p.waitForTimeout(150);
 ok('el área se actualiza al cambiar la medida', (await p.textContent('#est-area')).startsWith('18'));
+ok('elegir una estancia abre el editor a pantalla completa', await editando());
 await p.click('#est-ok');
+await salirDelEditor();
+ok('«Listo» sale del editor', !(await editando()));
 
 // ── el plano como visor: capas, anchos de paso, medir y zoom ──
 const svgCaja = () => p.$eval('#plano-svg', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
@@ -299,6 +314,7 @@ const anchoAntes = Number(await p.inputValue('[data-est="w"]'));
 await p.fill('[data-est="w"]', String(anchoAntes + 1));
 await p.dispatchEvent('[data-est="w"]', 'change');
 await p.click('#est-ok');
+await salirDelEditor();
 await abrirVersiones();
 await p.click('[data-version-guardar]');
 await abrirVersiones();
@@ -325,6 +341,7 @@ await p.waitForTimeout(150);
 await elegirB1();
 ok('volver devuelve el plano de entonces', Number(await p.inputValue('[data-est="w"]')) === anchoAntes);
 await p.click('#est-ok');
+await salirDelEditor();
 await abrirVersiones();
 ok('y la vuelta queda en el historial', (await nVersiones()) >= antesDeVolver + 1
   && (await p.textContent('[data-verify="versiones"] .version')).includes('Vuelves a'));
@@ -351,26 +368,120 @@ const w0 = await medida('w'), x0 = await medida('x');
 await p.click('[data-tam="w"][data-d="0.1"]');
 ok('el + del largo la crece 10 cm', Math.abs((await medida('w')) - (w0 + 0.1)) < 1e-9, String(await medida('w')));
 await p.click('[data-tam="w"][data-d="-0.1"]');
+await abrirMas();
 await p.click(`[data-mover="x"][data-d="-0.1"]`);
 ok('moverla 10 cm la pega a la de al lado, y lo dice', Math.abs((await medida('x')) - (x0 - 0.1)) < 1e-9
   && await p.isVisible('#est-pisa') && /Se pisa con/.test(await p.textContent('#est-pisa')));
+await abrirMas();
 await p.click('[data-mover="x"][data-d="0.1"]');
 ok('y al volver deja de pisarse', !(await p.isVisible('#est-pisa')));
 await p.screenshot({ path: `${OUT}/casa-editor-estancia.png` });
 const anchoEd = await p.$eval('#plano-panel', el => el.scrollWidth - el.clientWidth);
 ok('el editor cabe a lo ancho', anchoEd <= 1, String(anchoEd));
+await abrirMas();
 await p.selectOption('[data-est-planta]', 'sotano');
 await p.waitForTimeout(100);
 ok('se lleva a otra planta, en el mismo sitio, y se va con ella', await p.$eval('[data-planta="sotano"]', b => b.classList.contains('on'))
   && (await p.inputValue('[data-est="nombre"]')) === 'Aseo' && Math.abs((await medida('x')) - x0) < 1e-9);
 await p.click('#est-del');
 ok('y se quita', !(await p.$$eval('[data-verify="editor"] .chip-est', n => n.map(x => x.textContent))).some(t => t.includes('Aseo')));
-await p.click('[data-planta="baja"]');
+await p.click('[data-ed-planta="baja"]');
 await p.click('[data-anadir-abrir]');
 await p.click('[data-plantilla="gimnasio"]');
 await p.waitForSelector('[data-verify="estancia"]');
 ok('si no cabe libre, lo dice y queda encima, para moverla', (await p.textContent('#toast')).includes('no cabe libre') && await p.isVisible('#est-pisa'));
 await p.click('#est-del');
+ok('↶ deshace lo último: el gimnasio vuelve', await p.$eval('#ed-deshacer', b => !b.disabled) && (await p.click('#ed-deshacer'), true)
+  && (await p.$$eval('[data-verify="editor"] .chip-est', n => n.map(x => x.textContent))).some(t => t.includes('Gimnasio')));
+await p.click('#ed-rehacer');
+ok('y ↷ lo rehace', !(await p.$$eval('[data-verify="editor"] .chip-est', n => n.map(x => x.textContent))).some(t => t.includes('Gimnasio')));
+
+// ── el editor a pantalla completa: asas, la calle abajo, la revisión al dar a «Listo» ──
+ok('el plano ocupa la pantalla', await p.$eval('.plano-wrap', el => el.getBoundingClientRect().height > 700));
+await p.click('[data-verify="editor"] [data-elegir="b3"]');
+await p.waitForSelector('#plano-svg .asa');
+ok('la estancia elegida, con un asa en cada lado y cada esquina', (await p.$$('#plano-svg .asa')).length === 8);
+const anchoAsa = await p.inputValue('[data-est="w"]').then(Number), altoAsa = await p.inputValue('[data-est="h"]').then(Number);
+const asaD = await p.$eval('#plano-svg .asa[data-lado="r"] .asa-toque', el => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+await p.mouse.move(asaD.x, asaD.y); await p.mouse.down();
+await p.mouse.move(asaD.x + 30, asaD.y, { steps: 6 });
+ok('mientras se estira, dice a cuánto queda de lo de al lado', (await p.$$('#plano-svg [data-distancia]')).length >= 1);
+await p.mouse.up();
+await p.waitForTimeout(100);
+const tras = [await p.inputValue('[data-est="w"]').then(Number), await p.inputValue('[data-est="h"]').then(Number)];
+ok('el asa de un lado estira solo ese lado', (tras[0] !== anchoAsa) !== (tras[1] !== altoAsa), `${anchoAsa}×${altoAsa} → ${tras.join('×')}`);
+const vertical0 = await p.$eval('#plano-svg', el => el.classList.contains('vertical'));
+await p.click('#ed-girar');
+ok('⟳ gira el dibujo (sin parcela no hay calle que poner abajo)', (await p.$eval('#plano-svg', el => el.classList.contains('vertical'))) !== vertical0);
+await p.click('#ed-girar');
+await p.click('#est-ok');
+await p.waitForTimeout(150);
+await salirDelEditor();
+ok('al salir, el plano vuelve a su sitio', !(await editando()));
+// «Listo» con algo pisado: la revisión lo enseña numerado en el dibujo, y se aplica o no
+await p.evaluate(() => {
+  const c = JSON.parse(localStorage.getItem('navata.casa.v1'));
+  const baja = c.plano.plantas.find(x => x.id === 'baja');
+  const d = baja.estancias.find(e => e.id === 'b5');
+  if (d) d.x = Math.round((d.x - 0.2) * 100) / 100; // la despensa pisa 20 cm el distribuidor
+  localStorage.setItem('navata.casa.v1', JSON.stringify(c));
+});
+await p.reload({ waitUntil: 'networkidle' });
+await p.click('[data-view="plano"]');
+await p.click('[data-ed-entrar]');
+await p.click('#ed-listo');
+await p.waitForSelector('[data-verify="revision"]');
+ok('«Listo» revisa la casa entera y lo enseña', (await p.textContent('[data-verify="revision"] .hoja-cab')).match(/cambio|retoque|mirar/));
+const enBaja = await p.$$('[data-rev-cambio][data-planta-cambio="baja"]');
+ok('cada cambio de la planta a la vista, numerado también en el dibujo', enBaja.length > 0 && (await p.$$('#plano-svg [data-cambio]')).length === enBaja.length,
+  `${enBaja.length} en la lista, ${(await p.$$('#plano-svg [data-cambio]')).length} en el dibujo`);
+const quedanPisadas = /se pisan/.test(await p.textContent('[data-verify="revision"]'));
+await p.screenshot({ path: `${OUT}/casa-editor-revision.png` });
+await p.click('[data-rev-aplicar]');
+await p.waitForTimeout(150);
+ok('«Aplicar» lo deja hecho y sale del editor', !(await editando()) && (await p.textContent('#toast')).includes('Aplicado'));
+ok('y no queda nada pisado (salvo lo que avisa)', quedanPisadas || (await p.$$('#plano-svg .sala.choca')).length === 0);
+// los bocetos, a mano desde el editor
+await p.click('[data-ed-entrar]');
+await p.click('[data-ed-bocetos]');
+ok('los bocetos: el que usas, con sus versiones', await p.isVisible('[data-verify="bocetos"] .boceto.on')
+  && /versi/.test(await p.textContent('[data-verify="bocetos"] .boceto.on')) && !(await p.textContent('[data-verify="bocetos"]')).includes('versiónes'));
+await p.fill('[data-boceto-nombre]', 'Con el aseo abajo');
+await p.click('[data-boceto-guardar]');
+ok('guardar el de ahora como boceto nuevo', (await p.textContent('#toast')).includes('Con el aseo abajo'));
+await p.click('[data-hoja-cerrar]');
+// la IA: sin clave, la pide; con clave, manda el plano y enseña lo que vuelve como una revisión
+await p.click('[data-ed-ia]');
+ok('la IA pide la clave, que se queda en el móvil', await p.isVisible('[data-ia-clave]') && (await p.textContent('[data-verify="ia"]')).includes('solo en este móvil'));
+let pedidaIA = null;
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+await p.route('https://api.anthropic.com/**', async route => {
+  if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers: CORS }); return; }
+  pedidaIA = { cabeceras: route.request().headers(), cuerpo: JSON.parse(route.request().postData() || '{}') };
+  const plano = JSON.parse(await p.evaluate(() => localStorage.getItem('navata.casa.v1'))).plano;
+  const plantas = plano.plantas.map(pl => ({ id: pl.id, estancias: pl.estancias.map(e => ({ id: e.id, nombre: e.nombre, tipo: e.tipo, x: e.x, y: e.y, w: e.w, h: e.h, ...(e.de ? { de: e.de } : {}) })) }));
+  const despensa = plantas.find(x => x.id === 'baja').estancias.find(e => /Despensa|Cocina/.test(e.nombre));
+  await route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({
+    id: 'msg_prueba', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'tool_use',
+    content: [{ type: 'tool_use', id: 'toolu_1', name: 'proponer_plano', input: {
+      resumen: 'Una propuesta de prueba', plantas,
+      cambios: [{ planta: 'baja', estancias: despensa ? [despensa.id] : [], texto: 'Te lo dejo igual: es una prueba' }] } }],
+    usage: { input_tokens: 10, output_tokens: 10 } }) });
+});
+await p.fill('[data-ia-clave]', 'sk-ant-api03-' + 'x'.repeat(40));
+await p.click('[data-ia-guardar]');
+await p.waitForSelector('[data-verify="revision"][data-origen="ia"]', { timeout: 15000 });
+ok('la IA recibe el plano, con la clave en su cabecera', pedidaIA?.cabeceras['x-api-key']?.startsWith('sk-ant-') && JSON.stringify(pedidaIA.cuerpo).includes('proponer_plano'));
+ok('y lo que propone sale como una revisión, cambio a cambio', (await p.textContent('[data-verify="revision"]')).includes('Te lo dejo igual'));
+ok('la clave no va a tus datos', !(await p.evaluate(() => localStorage.getItem('navata.casa.v1'))).includes('sk-ant-'));
+await p.click('[data-rev-descartar]');
+await p.unroute('https://api.anthropic.com/**');
+await salirDelEditor();
+// 🩺 mandar a Claude lo que ves: sin GitHub, se copia
+await p.click('#diagnostico');
+ok('🩺 abre «Mandar a Claude lo que ves»', await p.isVisible('[data-diag-nota]'));
+ok('sin GitHub conectado, enviar no se puede (y se ve)', await p.$eval('[data-diag-enviar]', b => b.disabled && getComputedStyle(b).opacity < 0.8));
+await p.click('[data-diag-cerrar]');
 
 // ── obra › partidas: cambiar un precio ──
 await p.click('[data-view="obra"]');

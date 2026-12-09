@@ -21,16 +21,21 @@ import { versionesDe, ultimaVersion, versionar, volverA, diferencias, lineasCamb
 import { calendario, finanzasDe, ticksEuros, eurosCorto, FASES } from './pagos.js';
 import { patronesDe, deseosDe } from './patrones.js';
 import { ahorroDe, alternarTarea, expedienteDe, PUEDES } from './ahorro.js';
-import { enApk, puedeDictar, dictar } from '../nativo.js';
+import { enApk, puedeDictar, dictar, versionInstalada } from '../nativo.js';
+import { vigilarErrores, informe as informeDiagnostico, marca as marcaDiagnostico, svgSuelto } from '../diagnostico.js';
 import { PREPARAR, apunteDe, sePuedePreparar, preparadas, ponerNota, anadirDictado, alternarPreparar, notasDe } from './preparar.js';
 import { planMantenimiento, mantenimientoDe, calendarioMantenimiento, frecuencia, MESES } from './mantenimiento.js';
 import { vigilarApk, comprobarApk } from '../actualizacion.js';
 import { PLANTILLAS, nuevaEstancia, duplicar, cambiarTam, mover, aOtraPlanta, pisadas } from './editor.js';
+import { estanciaDe, piezasDe, recortar, sustituir, piezaNueva, quitarPieza, interseccion, cajaPiezas, areaPiezas } from './piezas.js';
+import { revisar, resumen as resumenRevision, esRetoque } from './ajuste.js';
+import { claveIA, guardarClaveIA, pareceClave, pedirIA, leerPropuesta, ESPERA_MAX } from './ia.js';
 import { contexto as contextoConsultas, preguntasDe, porDestino, carta, marcarEnviada, responder, alternarIncluir,
   anadirPropia, quitarPropia, DESTINOS, DIAS_RECORDAR } from './consultas.js';
-import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero,
+import { config as configPerfil, guardarConfig as guardarPerfil, conectado, sincronizarFichero, subirFicheros, aBase64,
   topografia, olvidarBases, canon, REPO_POR_DEFECTO } from '../perfil.js';
 
+vigilarErrores();
 let s = cargar();
 // El terreno de tu levantamiento (Terreno › la topografía), para el vaciado y la parcela.
 const leerTerreno = () => { try { ponerTerreno(crearTerreno(topografia.leer())); } catch { ponerTerreno(null); } };
@@ -45,6 +50,11 @@ let seleccion = null;      // estancia elegida en el plano
 let abierta = null;        // partida abierta en el presupuesto
 let ofertaVista = 0;       // la oferta que se compara en el resumen
 let anadirAbierto = false; // la lista de lo que se puede añadir, desplegada
+let editando = false;      // el editor del plano, a pantalla completa
+let revision = null;       // lo que propone la revisión (ajuste.js) o la IA: {plano, cambios, elegido, origen, alSalir}
+let hoja = null;           // lo que se abre abajo en el editor: 'bocetos' | 'ia' | null
+let iaPidiendo = null;     // la petición a la IA en marcha (AbortController)
+const historia = { atras: [], adelante: [] }; // deshacer y rehacer en el editor (copias de las plantas)
 let vista3d = null;        // la casa en 3D: se carga al abrirla (three.js pesa)
 let cargando3d = null;
 const pasosAbiertos = new Set();
@@ -1294,6 +1304,12 @@ function versionarLuego() {
   versionPendiente = setTimeout(guardarVersionSola, 90000);
 }
 
+const LS_CALLE = 'navata.plano.calle';
+/** La caja de la planta baja: arriba y en el sótano, lo que manda. */
+const envolventeBaja = () => {
+  const b = s.plano.plantas.find(p => p.id === 'baja')?.estancias || [];
+  return b.length ? cajaPiezas(b) : null;
+};
 const plano = crearPlano($('#plano-svg'), {
   estado: () => s,
   planta: () => planta,
@@ -1301,13 +1317,26 @@ const plano = crearPlano($('#plano-svg'), {
   capas: () => capasPlano,
   parcela: parcelaPlano,
   activo: () => vista === 'plano' && planta !== 'parcela' && planta !== '3d',
+  editando: () => editando,
   alZoom: z => { if (planta !== 'parcela' && planta !== '3d') $('#ampliar').classList.toggle('on', z > 1); },
   alMedir: () => pintarMedirBarra(),
   comparar: () => (comparando ? { plano: planoComparado(), mezcla: comparando.mezcla } : null),
-  // Con la parcela, el norte de verdad: hacia dónde apunta el eje y del plano.
+  revision: () => revision,
+  alTocarCambio: n => { if (!revision) return; revision.elegido = revision.elegido === n ? null : n; plano.pintar(); pintarPanel(); },
+  // Con la parcela: hacia dónde mira cada lado (y qué tiene delante), a cuánto queda de cada lindero y el norte.
   norte: () => enParcela(s)?.c.phi ?? null,
-  fachadas: () => enParcela(s)?.c.fachadas.map(f => f.rumbo) ?? null,
-  alElegir: id => { seleccion = id; plano.pintar(); pintarPanel(); },
+  fachadas: () => enParcela(s)?.c.fachadas ?? null,
+  lindes: () => enParcela(s)?.c.lindes ?? null,
+  envolvente: () => (planta !== 'baja' ? envolventeBaja() : null),
+  calleIzquierda: () => { try { return localStorage.getItem(LS_CALLE) === 'izquierda'; } catch { return false; } },
+  alGirar: izq => { try { localStorage.setItem(LS_CALLE, izq ? 'izquierda' : 'abajo'); } catch { /* sin sitio */ } },
+  antesDeMover: () => pasoAtras(),
+  alElegir: id => {
+    const e = id ? plantaActual()?.estancias.find(x => x.id === id) : null;
+    seleccion = e ? estanciaDe(e) : null;
+    if (seleccion && !editando && !comparando) { entrarEditor(); return; }
+    plano.pintar(); pintarPanel();
+  },
   alMover: fin => {
     r = presupuesto(s);
     cabecera();
@@ -1315,6 +1344,90 @@ const plano = crearPlano($('#plano-svg'), {
     if (fin) { recalcular(); pintarPanel(); } else refrescarPanel();
   },
 });
+
+// ── el editor a pantalla completa: deshacer, rehacer, entrar y salir ──
+function pasoAtras() {
+  historia.atras.push(JSON.stringify(s.plano.plantas));
+  if (historia.atras.length > 60) historia.atras.shift();
+  historia.adelante = [];
+  pintarBarraEditor();
+}
+function volverPaso(de, a) {
+  const v = de.pop();
+  if (!v) return;
+  a.push(JSON.stringify(s.plano.plantas));
+  s.plano.plantas = JSON.parse(v);
+  if (seleccion && !plantaActual()?.estancias.some(e => e.id === seleccion)) seleccion = null;
+  revision = null;
+  recalcular(); pintarPlano();
+}
+const deshacer = () => volverPaso(historia.atras, historia.adelante);
+const rehacer = () => volverPaso(historia.adelante, historia.atras);
+function entrarEditor() {
+  if (editando) return;
+  editando = true;
+  historia.atras = []; historia.adelante = [];
+  $('.plano-wrap').classList.add('editando');
+  document.body.classList.add('editando-plano');
+  comparando = null;
+  plano.rehacerLimites();
+  pintarPlano();
+}
+function salirEditor() {
+  editando = false; revision = null; hoja = null; seleccion = null; anadirAbierto = false;
+  iaPidiendo?.abort(); iaPidiendo = null;
+  $('.plano-wrap').classList.remove('editando');
+  document.body.classList.remove('editando-plano');
+  if (plano.midiendo()) plano.medir(false);
+  plano.rehacerLimites();
+  pintarPlano();
+}
+function pintarBarraEditor() {
+  const b = $('#ed-barra');
+  if (!b) return;
+  b.hidden = !editando;
+  if (!editando) { b.innerHTML = ''; return; }
+  const corto = p => p.nombre.replace(/^Planta /, '').replace(/^./, c => c.toUpperCase());
+  b.innerHTML = `<button class="primary ed-listo" id="ed-listo">✓ Listo</button>
+    <div class="seg ed-plantas">${s.plano.plantas.map(p => `<button data-ed-planta="${p.id}" class="${p.id === planta ? 'on' : ''}">${esc(corto(p))}</button>`).join('')}</div>
+    <button class="icon-btn small" id="ed-deshacer" aria-label="Deshacer"${historia.atras.length ? '' : ' disabled'}>↶</button>
+    <button class="icon-btn small" id="ed-rehacer" aria-label="Rehacer"${historia.adelante.length ? '' : ' disabled'}>↷</button>
+    <button class="icon-btn small${plano.midiendo() ? ' on' : ''}" id="ed-medir" aria-label="Medir">📏</button>
+    <button class="icon-btn small" id="ed-girar" aria-label="Girar: la calle abajo o a la izquierda" title="La calle abajo o a la izquierda">⟳</button>`;
+}
+
+/** Revisa el plano (o lo de una estancia) y, si hay algo, lo enseña para aplicarlo o no. */
+function revisarAhora({ foco = null, alSalir = false } = {}) {
+  const rev = revisar(s.plano, foco ? { foco, ids: [foco] } : {});
+  if (!rev.cambios.length) {
+    if (alSalir) { salirEditor(); toast('Todo encaja: nada que ajustar'); return; }
+    toast('Todo encaja: nada que ajustar');
+    return;
+  }
+  ponerRevision(rev, { origen: 'ajuste', alSalir });
+}
+/** Lo que se enseña de una revisión: lo importante, numerado; las rendijas pequeñas, juntas. */
+function ponerRevision(rev, { origen, alSalir = false, texto = '' }) {
+  const menores = rev.cambios.filter(esRetoque);
+  const visibles = rev.cambios.filter(c => !menores.includes(c)).map((c, i) => ({ ...c, n: i + 1 }));
+  revision = { plano: rev.plano, cambios: visibles, menores, todos: rev.cambios, elegido: null, origen, alSalir, texto };
+  seleccion = null;
+  plano.rehacerLimites();
+  plano.pintar(); pintarPanel();
+}
+function aplicarRevision() {
+  if (!revision) return;
+  pasoAtras();
+  versionar(s, { auto: true, origen: origenVersion, mensaje: 'Antes de la revisión' });
+  s.plano.plantas = copia(revision.plano.plantas);
+  const { alSalir, origen } = revision;
+  const n = revision.todos.filter(c => c.aplicado).length;
+  revision = null;
+  versionar(s, { origen: origenVersion, mensaje: origen === 'ia' ? 'Ajustes de la IA' : `Revisión: ${n} ajuste${n === 1 ? '' : 's'}` });
+  recalcular();
+  if (alSalir) salirEditor(); else { plano.rehacerLimites(); pintarPlano(); }
+  toast(`Aplicado${origen === 'ia' ? ' lo de la IA' : ''}. Si no te convence, ↶ lo deshace`, 3000);
+}
 
 function pintarChips() {
   const ep = enParcela(s);
@@ -1336,7 +1449,9 @@ const vistaParcela = crearVistaParcela({
 });
 
 function pintarPlano() {
+  if (editando && (planta === 'parcela' || planta === '3d' || vista !== 'plano')) { editando = false; $('.plano-wrap').classList.remove('editando'); document.body.classList.remove('editando-plano'); revision = null; hoja = null; }
   pintarChips();
+  pintarBarraEditor();
   const esParcela = planta === 'parcela', es3d = planta === '3d';
   $('#girar').hidden = esParcela || es3d;
   $('#medir').hidden = esParcela || es3d;
@@ -1408,6 +1523,7 @@ function editorHTML(p) {
   if (comparando) return '';
   const est = p.estancias;
   return `<div class="editor" data-verify="editor">
+    <button class="primary entrar-editor" data-ed-entrar>✏️ Editar el plano a pantalla completa</button>
     <div class="ed-cab"><b>Estancias (${est.length})</b>
       <button class="${anadirAbierto ? 'ghost' : 'primary'} mini" data-anadir-abrir aria-expanded="${anadirAbierto}">${anadirAbierto ? 'Cerrar' : '+ Añadir'}</button></div>
     ${anadirAbierto ? `<div class="plantillas" data-verify="plantillas">${PLANTILLAS.map(t =>
@@ -1418,50 +1534,225 @@ function editorHTML(p) {
   </div>`;
 }
 
-function pintarPanel() {
-  recordarAbiertos($('#plano-panel'));
-  const p = plantaActual();
+/** Lo de abajo en el editor: lo elegido, la revisión, la IA, los bocetos o qué hacer. */
+function hojaEditorHTML(p) {
+  if (revision) return revisionHTML();
+  if (hoja === 'ia') return iaHTML();
+  if (hoja === 'bocetos') return bocetosHTML();
   const e = estanciaElegida();
-  if (e) {
-    const med = (k, lbl) => `<label>${lbl}<input type="number" step="0.1" inputmode="decimal" data-est="${k}" value="${e[k]}"></label>`;
-    const ep = enParcela(s);
-    const fa = ep?.c.fachadas; // [y = 0, x máx., y máx., x = 0]: hacia dónde mira cada lado
-    // Las flechas van hacia donde se ve en el dibujo: en vertical, el largo baja y el fondo va a la derecha.
-    const V = plano.vertical();
-    const flechas = V
-      ? [['←', 'y', -0.1], ['↑', 'x', -0.1], ['↓', 'x', 0.1], ['→', 'y', 0.1]]
-      : [['←', 'x', -0.1], ['↑', 'y', 0.1], ['↓', 'y', -0.1], ['→', 'x', 0.1]];
-    const hacia = (eje, d) => {
-      const f = !fa ? null : eje === 'x' ? (d > 0 ? fa[1] : fa[3]) : (d > 0 ? fa[2] : fa[0]);
-      return f ? `hacia el ${f.rumbo}` : '';
-    };
-    const paso = (k, lbl) => `<div class="paso-tam"><span>${lbl}</span>
-      <button class="ghost mini" data-tam="${k}" data-d="-0.1" aria-label="${lbl}: 10 cm menos">−</button>
-      <input type="number" step="0.1" inputmode="decimal" data-est="${k}" value="${e[k]}" aria-label="${lbl} (m)">
-      <button class="ghost mini" data-tam="${k}" data-d="0.1" aria-label="${lbl}: 10 cm más">+</button></div>`;
-    const choca = pisadas(p, e);
-    const otras = s.plano.plantas.filter(x => x.id !== planta);
-    $('#plano-panel').innerHTML = `
-      <div class="editor-estancia" data-verify="estancia" data-id="${esc(e.id)}">
-        <div class="ed-fila"><input type="text" data-est="nombre" value="${esc(e.nombre)}" aria-label="Nombre">
-          <span class="badge big" id="est-area">${e.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(e), 1) + ' m²'}</span></div>
-        <div class="ed-tam">${paso('w', 'Largo')}${paso('h', 'Fondo')}</div>
-        <div class="ed-mover"><span>Mover 10 cm</span><div>
-          ${flechas.map(([f, k, d]) => `<button class="ghost mini" data-mover="${k}" data-d="${d}" aria-label="Mover 10 cm ${esc(hacia(k, d) || f)}">${f}${hacia(k, d) ? `<small>${esc(hacia(k, d).replace('hacia el ', ''))}</small>` : ''}</button>`).join('')}</div></div>
-        <p class="hint aviso-pisa" id="est-pisa"${choca.length ? '' : ' hidden'}>Se pisa con ${esc(choca.map(x => x.nombre).join(', '))}.</p>
+  if (e) return estanciaHTML(e, p);
+  const est = p.estancias;
+  const util = est.filter(x => x.tipo !== 'hueco').reduce((t, x) => t + areaEstancia(x), 0);
+  const unicas = est.filter(x => !x.de || !est.some(y => y.id === x.de));
+  return `<div class="editor hoja-ed" data-verify="editor">
+    <div class="hoja-cab"><b>${esc(p.nombre)}</b><span>${fmtN(util, 1)} m² útiles</span>
+      <button class="ghost mini" data-ed-bocetos>Boceto: «${esc(nombreDe(s.plano))}» ▾</button></div>
+    <div class="ed-acciones">
+      <button class="${anadirAbierto ? 'ghost' : 'primary'}" data-anadir-abrir aria-expanded="${anadirAbierto}">${anadirAbierto ? 'Cerrar' : '＋ Añadir'}</button>
+      <button data-ed-revisar>✓ Revisar</button>
+      <button data-ed-ia>✨ Pedir a la IA</button>
+    </div>
+    ${anadirAbierto ? `<div class="plantillas" data-verify="plantillas">${PLANTILLAS.map(x =>
+      `<button class="chip-plantilla" data-plantilla="${x.id}"><span class="dot t-${x.tipo}"></span>${esc(x.nombre)}<small>${fmtN(x.w, 1)} × ${fmtN(x.h, 1)}</small></button>`).join('')}</div>
+      <p class="hint">Se pone en el primer hueco libre de la casa, elegida: luego la mueves o la estiras.</p>` : ''}
+    <div class="chips-estancias">${unicas.map(x => `<button class="chip-est" data-elegir="${x.id}"><span class="dot t-${x.tipo}"></span>${esc(x.nombre)}<small>${x.tipo === 'hueco' ? 'hueco' : fmtN(areaPiezas(piezasDe(est, x.id)), 1) + ' m²'}</small></button>`).join('')}</div>
+    <p class="hint">Toca una estancia, en el dibujo o aquí, para moverla; las asas de sus lados la estiran. Se pega a lo de al lado y a los muros de la otra planta.</p>
+  </div>`;
+}
+
+/** La estancia elegida: nombre, medidas de la pieza que tiene las asas y lo que se le puede hacer. */
+function estanciaHTML(e, p) {
+  const ps = piezasDe(p.estancias, e.id);
+  const activa = ps.find(x => x.id === plano.piezaActiva()) || ps[0];
+  const area = e.tipo === 'hueco' ? 'hueco' : fmtN(areaPiezas(ps), 1) + ' m²';
+  // los botones van hacia donde se ve en el dibujo
+  const ej = plano.ejes();
+  const vec = { '→': [1, 0], '←': [-1, 0], '↓': [0, 1], '↑': [0, -1] };
+  const flechas = ['←', '↑', '↓', '→'].map(f => {
+    const [sx, sy] = vec[f];
+    if (ej.x[0] === sx && ej.x[1] === sy) return [f, 'x', 0.1];
+    if (ej.x[0] === -sx && ej.x[1] === -sy) return [f, 'x', -0.1];
+    if (ej.y[0] === sx && ej.y[1] === sy) return [f, 'y', 0.1];
+    return [f, 'y', -0.1];
+  });
+  // ancho y alto como se ven en el dibujo
+  const horizontal = ej.x[1] === 0;
+  const [kAncho, kAlto] = horizontal ? ['w', 'h'] : ['h', 'w'];
+  const paso = (k, lbl) => `<div class="paso-tam"><span>${lbl}</span>
+    <button class="ghost mini" data-tam="${k}" data-d="-0.1" aria-label="${lbl}: 10 cm menos">−</button>
+    <input type="number" step="0.1" inputmode="decimal" data-est="${k}" value="${activa[k]}" aria-label="${lbl} (m)">
+    <button class="ghost mini" data-tam="${k}" data-d="0.1" aria-label="${lbl}: 10 cm más">+</button></div>`;
+  const choca = pisadas(p, e);
+  const otras = s.plano.plantas.filter(x => x.id !== planta);
+  const fa = enParcela(s)?.c.fachadas;
+  const HACIA = { calle: 'calle', fondo: 'jardín', izquierda: 'izquierda', derecha: 'derecha' };
+  const hacia = (eje, d) => {
+    const f = !fa ? null : eje === 'x' ? (d > 0 ? fa[1] : fa[3]) : (d > 0 ? fa[2] : fa[0]);
+    return f ? `hacia ${HACIA[f.delante] || f.rumbo}` : '';
+  };
+  return `<div class="editor-estancia" data-verify="estancia" data-id="${esc(e.id)}">
+      <div class="ed-fila"><input type="text" data-est="nombre" value="${esc(e.nombre)}" aria-label="Nombre">
+        <span class="badge big" id="est-area">${area}</span>
+        <button id="est-ok" class="primary" aria-label="Listo con esta estancia">✓ Listo</button></div>
+      ${ps.length > 1 ? `<p class="hint">En ${ps.length} piezas: las medidas son de la que tiene las asas. <span class="piezas">${ps.map((x, i) =>
+        `<button class="mini${x === activa ? ' on' : ''}" data-pieza="${x.id}">${i ? `Pieza ${i + 1}` : 'Principal'} · ${fmtN(x.w, 1)} × ${fmtN(x.h, 1)}</button>`).join('')}</span></p>` : ''}
+      <div class="ed-tam">${paso(kAncho, '↔ Ancho')}${paso(kAlto, '↕ Alto')}</div>
+      <div class="aviso-pisa" id="est-pisa"${choca.length ? '' : ' hidden'}>${choca.length ? pisaHTML(e, choca) : ''}</div>
+      <div class="ed-acciones">
+        <button data-ed-pieza title="Una pieza pegada: para hacerla en L o darle una entrada">＋ Pieza (en L)</button>
+        <button id="est-dup">Duplicar</button>
+        <button class="danger" id="est-del">Quitar</button>
+      </div>
+      <details class="exp" data-exp="mas-estancia"${abierto('mas-estancia')}><summary>Más: tipo, otra planta, mover de 10 en 10, posición</summary>
         <div class="ed-fila">
           <select data-est="tipo" aria-label="Tipo">${Object.entries(TIPOS).map(([k, v]) =>
             `<option value="${k}"${k === e.tipo ? ' selected' : ''}>${v}</option>`).join('')}</select>
           ${otras.length ? `<select data-est-planta aria-label="Llevarla a otra planta"><option value="">Llevar a…</option>${otras.map(x =>
             `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select>` : ''}
         </div>
-        <div class="btn-row"><button id="est-dup">Duplicar</button><button class="danger" id="est-del">Quitar</button><button id="est-ok" class="primary">Listo</button></div>
-        <details class="exp" data-exp="posicion"${abierto('posicion')}><summary>Posición exacta</summary>
-          <div class="ed-medidas">${med('x', 'Desde el extremo 0 (m)')}${med('y', `Desde ${fa ? fa[0].rumbo : 'el sur'} (m)`)}</div></details>
-        <p class="hint">Largo: a lo largo de la casa${fa ? `, de ${fa[3].rumbo} a ${fa[1].rumbo}` : ''}. Fondo: de ${fa ? `${fa[0].rumbo} a ${fa[2].rumbo}` : 'un lado al otro'}. También se arrastra con el dedo, y el círculo blanco de su esquina la estira.</p>
-      </div>`;
-    return;
+        <div class="ed-mover"><span>Mover 10 cm</span><div>
+          ${flechas.map(([f, k, d]) => `<button class="ghost mini" data-mover="${k}" data-d="${d}" aria-label="Mover 10 cm ${esc(hacia(k, d) || f)}">${f}${hacia(k, d) ? `<small>${esc(hacia(k, d).replace(/^hacia /, ''))}</small>` : ''}</button>`).join('')}</div></div>
+        <div class="ed-medidas"><label>Desde el extremo 0 (m)<input type="number" step="0.1" inputmode="decimal" data-est="x" value="${activa.x}"></label>
+          <label>Desde el otro lado (m)<input type="number" step="0.1" inputmode="decimal" data-est="y" value="${activa.y}"></label></div>
+        ${ps.length > 1 && activa !== ps[0] ? '<button class="ghost danger" data-quitar-pieza>Quitar esta pieza</button>' : ''}
+      </details>
+    </div>`;
+}
+
+/** Con qué se pisa, y recortar: la otra alrededor de esta (o esta alrededor de la otra). */
+function pisaHTML(e, choca) {
+  return `<p>Se pisa con ${esc(choca.map(x => x.nombre).join(', '))}.</p>
+    <div class="ed-acciones">${choca.slice(0, 2).map(x => `<button class="mini" data-recortar="${esc(x.id)}" data-cede="otra">Recortar «${esc(x.nombre)}»</button>`).join('')}
+      <button class="mini ghost" data-recortar="${esc(choca[0].id)}" data-cede="esta">Recortar esta</button></div>`;
+}
+
+/** La revisión: lo que propone, numerado como en el dibujo, para aplicarlo o no. */
+function revisionHTML() {
+  const rv = revision;
+  const NOMBRE = { baja: 'Abajo', alta: 'Arriba', sotano: 'Sótano' };
+  const porPlanta = ['baja', 'alta', 'sotano'].map(id => [id, rv.menores.filter(c => c.planta === id).length]).filter(([, n]) => n);
+  return `<div class="revision" data-verify="revision" data-origen="${rv.origen}">
+    <div class="hoja-cab"><b>${rv.origen === 'ia' ? '✨ Lo que propone la IA' : 'Revisión'}</b><span>${esc(resumenRevision({ cambios: rv.todos }))}</span></div>
+    ${rv.texto ? `<p class="hint">${esc(rv.texto)}</p>` : ''}
+    <ol class="cambios">${rv.cambios.map(c => `<li class="${c.aplicado ? 'hecho' : 'aviso'}${rv.elegido === c.n ? ' on' : ''}" data-rev-cambio="${c.n}" data-planta-cambio="${c.planta}">
+      <b>${c.n}</b><span><small>${NOMBRE[c.planta] || c.planta}${c.aplicado ? '' : ' · para ti'}</small>${esc(c.texto)}</span></li>`).join('')}
+      ${porPlanta.length ? `<li class="menores"><b>+</b><span>${porPlanta.map(([id, n]) => `${NOMBRE[id]}: ${n} retoque${n > 1 ? 's' : ''}`).join(' · ')} de centímetros: rendijas y solapes de menos de 30 cm, ya cerrados (en ámbar en el dibujo).</span></li>` : ''}</ol>
+    <div class="ed-acciones">
+      <button class="primary" data-rev-aplicar>Aplicar</button>
+      <button data-rev-descartar>Descartar</button>
+      ${rv.origen !== 'ia' ? '<button data-rev-ia>✨ Mejorar con IA</button>' : ''}
+      <button class="ghost" data-rev-boceto>Guardar como boceto</button>
+    </div>
+    <p class="hint">En el dibujo: en ámbar lo que cambia (a trazos, dónde estaba), en verde lo nuevo, en rojo lo que tienes que decidir tú. Toca un número para verlo; cambia de planta arriba para ver las demás.</p>
+  </div>`;
+}
+
+/** Los bocetos: el que usas (con sus versiones, para volver a una), los guardados y guardar el de ahora como otro. */
+let versionesBocetoTodas = false;
+function bocetosHTML() {
+  const ds = distribucionesDe(s);
+  const vs = versionesDe(s).filter(v => (v.plano?.nombre || '') === (s.plano.nombre || ''));
+  const ver = versionesBocetoTodas ? vs : vs.slice(0, 6);
+  const fecha = f => (f ? new Date(f + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) : '');
+  const util = pl => `${fmtN(resumenPlano(s, pl).util)} m² útiles`;
+  return `<div class="bocetos" data-verify="bocetos">
+    <div class="hoja-cab"><b>Bocetos (${ds.length + 1})</b><button class="ghost mini" data-hoja-cerrar>Cerrar</button></div>
+    <div class="boceto on"><div><b>${esc(nombreDe(s.plano))}</b><small>el que usas · ${util(s.plano)} · ${vs.length} ${vs.length === 1 ? 'versión' : 'versiones'}</small></div></div>
+    ${vs.length ? `<details class="exp versiones-boceto" data-exp="versiones-boceto"${abierto('versiones-boceto')} data-verify="versiones-boceto">
+      <summary>Sus versiones: vuelve a la que quieras</summary>
+      <ol class="versiones">${ver.map((v, i) => `<li class="version${i === 0 && mismoPlano(v.plano, s.plano) ? ' actual' : ''}" data-version="${esc(v.id)}">
+        <div><b>${esc(v.mensaje)}</b><small>${fechaHora(v.fecha)}</small></div>
+        ${i === 0 && mismoPlano(v.plano, s.plano) ? '<span class="badge">la de ahora</span>' : `<button class="mini" data-version-volver="${esc(v.id)}">Volver a esta</button>`}</li>`).join('')}</ol>
+      ${vs.length > ver.length ? `<button class="ghost mini" data-versiones-boceto-todas>Ver las ${vs.length}</button>` : ''}
+    </details>` : ''}
+    ${ds.map(d => `<div class="boceto" data-boceto="${esc(d.id)}"><div><b>${esc(d.nombre || 'Sin nombre')}</b><small>${esc(d.autor || '')}${d.fecha ? ' · ' + fecha(d.fecha) : ''} · ${util(d.plano)}</small></div>
+      <button class="mini" data-dist-usar="${esc(d.id)}">Abrir</button></div>`).join('')}
+    <div class="ed-fila"><input type="text" data-boceto-nombre placeholder="Nombre para guardar este como boceto nuevo" aria-label="Nombre del boceto nuevo">
+      <button data-boceto-guardar>Guardar</button></div>
+    <p class="hint">Al abrir otro, el que usas queda guardado aquí con sus versiones: no se pierde ninguno.</p>
+  </div>`;
+}
+
+// ── la pasada con IA (ia.js): la clave se queda en este móvil; lo que vuelve, se revisa y se enseña ──
+let iaEstado = { pidiendo: false, desde: 0, error: '' };
+/** La IA: la clave si falta, qué se manda, lo que está haciendo o qué ha fallado. */
+function iaHTML() {
+  const clave = claveIA();
+  const cab = `<div class="hoja-cab"><b>✨ Pedir a la IA</b><button class="ghost mini" data-hoja-cerrar>${iaEstado.pidiendo ? 'Cancelar' : 'Cerrar'}</button></div>`;
+  if (!clave) {
+    return `<div class="ia" data-verify="ia" data-ia="clave">${cab}
+      <p>La IA (Claude, de Anthropic) mira tu plano entero y te propone cómo ajustarlo: lo verás en el dibujo, cambio a cambio, antes de aplicar nada.</p>
+      <p class="hint">Necesita una clave de la API de Anthropic. Se guarda solo en este móvil, nunca en tus datos ni en GitHub. Cada pasada cuesta unos céntimos.
+        <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Crear una clave</a> (en «Create Key», ponle de nombre «navata»).</p>
+      <div class="ed-fila"><input type="password" autocomplete="off" spellcheck="false" data-ia-clave placeholder="sk-ant-…" aria-label="Clave de la API de Anthropic">
+        <button class="primary" data-ia-guardar>Guardar</button></div>
+    </div>`;
   }
+  if (iaEstado.pidiendo) {
+    const s_ = Math.round((Date.now() - iaEstado.desde) / 1000);
+    return `<div class="ia" data-verify="ia" data-ia="pidiendo">${cab}
+      <p class="ia-pensando"><span class="girando">✨</span> La IA está mirando tu plano… <span data-ia-tiempo>${s_} s</span></p>
+      <p class="hint">Suele tardar entre medio minuto y dos. Puedes seguir mirando el plano; si te vas del editor, se cancela.</p></div>`;
+  }
+  return `<div class="ia" data-verify="ia" data-ia="lista">${cab}
+    ${iaEstado.error ? `<p class="aviso-pisa" data-ia-error>${esc(iaEstado.error)}</p>` : ''}
+    <p>Le mando las tres plantas tal como están, qué hay a cada lado de la casa, la edificabilidad, las reglas que se cumplen y las que no, tus deseos y lo que ha visto la revisión. Te devuelve el plano ajustado, cada cambio explicado.</p>
+    <div class="ed-acciones"><button class="primary" data-ia-pedir>✨ Pedir propuesta</button>
+      <button class="ghost" data-ia-olvidar>Olvidar la clave</button></div>
+  </div>`;
+}
+function abrirIA() {
+  if (!claveIA() || iaEstado.pidiendo) { pintarPanel(); return; }
+  if (!iaEstado.error) { pedirPropuestaIA(); return; }
+  pintarPanel();
+}
+let relojIA = null;
+async function pedirPropuestaIA() {
+  const clave = claveIA();
+  if (!clave || iaEstado.pidiendo) return;
+  const ep = enParcela(s);
+  const ch = comprobaciones(s, r.sup);
+  const edif = ch.limites.find(l => l.id === 'edificabilidad');
+  const previa = revisar(s.plano);
+  const ctx = {
+    fachadas: ep?.c.fachadas || null, lindes: ep?.c.lindes || null,
+    limites: edif ? `${fmtN(edif.valor, 1)} de ${fmtN(edif.max, 1)} m² construidos como mucho (útil de la baja + útil de la alta sin el hueco, × ${fmtN(s.supuestos.factorConstruido, 2)}).` : '',
+    patrones: patronesDe(s, volumenDe(s, ep)),
+    deseos: deseosDe(s).map(d => d.texto),
+    nota: s.plano.nota || '',
+    avisos: previa.cambios.filter(c => !c.aplicado).map(c => c.texto),
+  };
+  const planoAntes = JSON.stringify(s.plano.plantas);
+  iaPidiendo = new AbortController();
+  const tope = setTimeout(() => iaPidiendo?.abort(), ESPERA_MAX);
+  iaEstado = { pidiendo: true, desde: Date.now(), error: '' };
+  pintarPanel();
+  clearInterval(relojIA);
+  relojIA = setInterval(() => { const x = $('[data-ia-tiempo]'); if (x) x.textContent = `${Math.round((Date.now() - iaEstado.desde) / 1000)} s`; }, 1000);
+  try {
+    const resp = await pedirIA(clave, s.plano, ctx, { senal: iaPidiendo.signal });
+    const prop = leerPropuesta(resp, s.plano);
+    if (JSON.stringify(s.plano.plantas) !== planoAntes) throw new Error('Has cambiado el plano mientras tanto: vuelve a pedirla');
+    // lo que se le escape a la IA (una rendija, un solape), lo cierra la revisión
+    const limpia = revisar(prop.plano);
+    const cambios = [...prop.cambios, ...limpia.cambios];
+    iaEstado = { pidiendo: false, desde: 0, error: '' };
+    hoja = null;
+    if (!editando) entrarEditor();
+    ponerRevision({ plano: limpia.plano, cambios }, { origen: 'ia', texto: prop.resumen, alSalir: false });
+  } catch (e) {
+    iaEstado = { pidiendo: false, desde: 0, error: e?.codigo === 'cancelado' ? '' : (e?.message || 'No ha salido bien') };
+    if (hoja === 'ia') pintarPanel();
+  } finally {
+    clearTimeout(tope); clearInterval(relojIA);
+    iaPidiendo = null;
+  }
+}
+
+function pintarPanel() {
+  recordarAbiertos($('#plano-panel'));
+  const p = plantaActual();
+  if (editando) { $('#plano-panel').innerHTML = hojaEditorHTML(p); return; }
   const est = p.estancias;
   const util = est.filter(x => x.tipo !== 'hueco').reduce((t, x) => t + areaEstancia(x), 0);
   const ch = comprobaciones(s, r.sup);
@@ -1557,12 +1848,12 @@ function lineaPlano(x) {
     x.avisos ? mal(`${x.avisos} aviso${x.avisos > 1 ? 's' : ''}`) : '', fmtEur(x.total)].filter(Boolean).join(' · ');
 }
 
-/** Las distribuciones: la que usas y las guardadas, con lo que sale de cada una. */
+/** Los bocetos (en el código, distribuciones): el que usas y los guardados, con lo que sale de cada uno. */
 function distribucionesHTML() {
   const guardadas = distribucionesDe(s);
   const fecha = f => f ? ` · ${new Date(f + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : '';
   return `<details class="exp" data-exp="distribuciones"${abierto('distribuciones')} data-verify="distribuciones">
-    <summary>Distribuciones (${guardadas.length + 1}) · usas «${esc(nombreDe(s.plano))}»</summary>
+    <summary>Bocetos (${guardadas.length + 1}) · usas «${esc(nombreDe(s.plano))}»</summary>
     <div class="dist on" data-dist-actual>
       <label class="dist-nombre">En uso<input type="text" data-dist-nombre value="${esc(s.plano.nombre || '')}" placeholder="Ponle nombre"></label>
       <p class="hint">${lineaPlano(resumenPlano(s, s.plano))}${s.plano.autor ? ` · de ${esc(s.plano.autor)}` : ''}${fecha(s.plano.fecha)}</p>
@@ -1571,32 +1862,56 @@ function distribucionesHTML() {
     ${guardadas.map(d => `<div class="dist" data-dist="${esc(d.id)}">
       <div class="dist-cab"><b>${esc(d.nombre || 'Sin nombre')}</b><span class="hint">${d.autor ? esc(d.autor) : ''}${fecha(d.fecha)}</span></div>
       <p class="hint">${lineaPlano(resumenPlano(s, d.plano))}</p>
-      <textarea class="dist-nota" data-dist-nota-de="${esc(d.id)}" rows="2" placeholder="Notas de esta distribución">${esc(d.nota || '')}</textarea>
-      <div class="btn-row"><button class="primary" data-dist-usar="${esc(d.id)}">Usar esta</button>
+      <textarea class="dist-nota" data-dist-nota-de="${esc(d.id)}" rows="2" placeholder="Notas de este boceto">${esc(d.nota || '')}</textarea>
+      <div class="btn-row"><button class="primary" data-dist-usar="${esc(d.id)}">Usar este</button>
         <button class="ghost" data-dist-comparar="${esc(d.id)}">Comparar</button>
         <button class="ghost danger" data-dist-borrar="${esc(d.id)}">Borrar</button></div>
     </div>`).join('')}
-    <div class="btn-row"><button class="ghost" data-dist-copia>Guardar una copia de la que usas</button>
+    <div class="btn-row"><button class="ghost" data-dist-copia>Guardar una copia del que usas</button>
       <button class="ghost" id="plano-partida">Volver al plano de partida</button></div>
-    <p class="hint">Cambiar de distribución no pierde nada: la que dejas se guarda aquí.</p>
+    <p class="hint">Cambiar de boceto no pierde nada: el que dejas se guarda aquí, con sus versiones.</p>
   </details>`;
 }
 
 function refrescarPanel() {
   const e = estanciaElegida();
   if (!e) return;
-  const a = $('#est-area'); if (a) a.textContent = e.tipo === 'hueco' ? 'hueco' : fmtN(areaEstancia(e), 1) + ' m²';
+  const ps = piezasDe(plantaActual().estancias, e.id);
+  const activa = ps.find(x => x.id === plano.piezaActiva()) || e;
+  const a = $('#est-area'); if (a) a.textContent = e.tipo === 'hueco' ? 'hueco' : fmtN(areaPiezas(ps), 1) + ' m²';
   const pz = $('#est-pisa');
   if (pz) {
     const choca = pisadas(plantaActual(), e);
     pz.hidden = !choca.length;
-    pz.textContent = choca.length ? `Se pisa con ${choca.map(x => x.nombre).join(', ')}.` : '';
+    pz.innerHTML = choca.length ? pisaHTML(e, choca) : '';
   }
   for (const k of ['w', 'h', 'x', 'y']) {
     const i = $(`[data-est="${k}"]`);
-    if (i && document.activeElement !== i) i.value = e[k];
+    if (i && document.activeElement !== i) i.value = activa[k];
   }
 }
+
+// ── la barra de arriba del editor ──
+$('#ed-barra')?.addEventListener('click', ev => {
+  const t = ev.target;
+  if (t.closest('#ed-listo')) {
+    if (revision) { toast('Antes, aplica o descarta lo que propone la revisión'); return; }
+    if (plano.midiendo()) { plano.medir(false); pintarMedirBarra(); }
+    seleccion = null; hoja = null; anadirAbierto = false;
+    revisarAhora({ alSalir: true });
+    return;
+  }
+  const bp = t.closest('[data-ed-planta]');
+  if (bp) { planta = bp.dataset.edPlanta; seleccion = null; pintarPlano(); return; }
+  if (t.closest('#ed-deshacer')) { deshacer(); return; }
+  if (t.closest('#ed-rehacer')) { rehacer(); return; }
+  if (t.closest('#ed-medir')) { plano.medir(); pintarBarraEditor(); pintarMedirBarra(); return; }
+  if (t.closest('#ed-girar')) {
+    const izq = plano.girar();
+    pintarPanel();
+    toast(enParcela(s) ? (izq ? 'La calle, a la izquierda' : 'La calle, abajo') : 'Girado');
+  }
+});
 
 $('#plantas').addEventListener('click', ev => {
   const b = ev.target.closest('[data-planta]');
@@ -1700,57 +2015,167 @@ $('#plano-panel').addEventListener('click', ev => {
     return;
   }
   const li = t.closest('[data-elegir]');
-  if (li) { seleccion = li.dataset.elegir; plano.pintar(); pintarPanel(); return; }
+  if (li) {
+    seleccion = li.dataset.elegir;
+    plano.elegirPieza(li.dataset.elegir);
+    if (!editando) { entrarEditor(); return; }
+    plano.pintar(); pintarPanel(); return;
+  }
   const p = plantaActual();
-  if (t.closest('[data-anadir-abrir]')) { anadirAbierto = !anadirAbierto; pintarPanel(); return; }
+  if (t.closest('[data-ed-entrar]')) { entrarEditor(); return; }
+  if (t.closest('[data-anadir-abrir]')) { anadirAbierto = !anadirAbierto; if (!editando) { entrarEditor(); return; } pintarPanel(); return; }
   const pl = t.closest('[data-plantilla]');
   if (pl) {
+    pasoAtras();
     const r_ = nuevaEstancia(s.plano, planta, pl.dataset.plantilla, uid());
     if (!r_) return;
     anadirAbierto = false;
     seleccion = r_.e.id;
+    plano.elegirPieza(r_.e.id);
+    if (!editando) entrarEditor();
     recalcular(); pintarPlano();
     toast(r_.pisa ? `«${r_.e.nombre}» no cabe libre: está encima de otra, muévela o haz sitio` : `Añadido «${r_.e.nombre}»: muévelo o estíralo a tu gusto`, 3000);
     return;
   }
+  // ── el editor: revisión, IA, bocetos, piezas y recortes ──
+  if (t.closest('[data-ed-revisar]')) { revisarAhora(); return; }
+  if (t.closest('[data-ia-guardar]')) {
+    const k = $('[data-ia-clave]')?.value.trim() || '';
+    if (!pareceClave(k)) { toast('Eso no parece una clave de Anthropic (empieza por sk-ant-)'); return; }
+    guardarClaveIA(k);
+    iaEstado.error = '';
+    toast('Clave guardada en este móvil');
+    pedirPropuestaIA(); // la habías pedido: se pide ya, sin otro toque
+    return;
+  }
+  if (t.closest('[data-ia-olvidar]')) { guardarClaveIA(''); iaEstado.error = ''; pintarPanel(); toast('Clave olvidada'); return; }
+  if (t.closest('[data-ia-pedir]')) { pedirPropuestaIA(); return; }
+  if (t.closest('[data-ed-ia]') || t.closest('[data-rev-ia]')) {
+    // desde una revisión: la IA parte de tu plano (y sabe lo que ha visto la revisión); si no se quita, la tapa
+    if (revision) { revision = null; plano.rehacerLimites(); plano.pintar(); }
+    hoja = 'ia'; abrirIA(); return;
+  }
+  if (t.closest('[data-ed-bocetos]')) { hoja = 'bocetos'; pintarPanel(); return; }
+  if (t.closest('[data-hoja-cerrar]')) { hoja = null; iaPidiendo?.abort(); pintarPanel(); return; }
+  if (t.closest('[data-rev-aplicar]')) { aplicarRevision(); return; }
+  if (t.closest('[data-rev-descartar]')) {
+    const salir = revision?.alSalir;
+    revision = null;
+    if (salir) salirEditor(); else { plano.rehacerLimites(); pintarPlano(); }
+    return;
+  }
+  if (t.closest('[data-rev-boceto]') && revision) {
+    const nombre = `${revision.origen === 'ia' ? 'Propuesta de la IA' : 'Revisado'} (${fechaHora(new Date().toISOString())})`;
+    const d = { id: 'dist-' + uid(), nombre, autor: revision.origen === 'ia' ? 'Claude' : 'Álvaro', fecha: today(), nota: revision.texto || null, plano: { plantas: copia(revision.plano.plantas) } };
+    s.distribuciones = [...distribucionesDe(s), d];
+    recalcular(); pintarPanel();
+    toast(`Guardado como boceto «${nombre}»: lo tienes en Bocetos`, 3000);
+    return;
+  }
+  const rc = t.closest('[data-rev-cambio]');
+  if (rc && revision) {
+    const n = Number(rc.dataset.revCambio);
+    revision.elegido = revision.elegido === n ? null : n;
+    const c = revision.cambios.find(x => x.n === n);
+    if (c && c.planta !== planta && revision.elegido) planta = c.planta;
+    pintarPlano(); return;
+  }
+  if (t.closest('[data-boceto-guardar]')) {
+    const i = $('[data-boceto-nombre]');
+    const nombre = i?.value.trim();
+    if (!nombre) { i?.focus(); toast('Ponle un nombre'); return; }
+    const antes = distribucionesDe(s).length;
+    const d = guardarActual(s, nombre);
+    recalcular(); pintarPanel();
+    toast(distribucionesDe(s).length > antes ? `Guardado «${d.nombre}» en Bocetos` : `Ya estaba guardado como «${d.nombre}»`);
+    return;
+  }
+  const bp = t.closest('[data-pieza]');
+  if (bp) { plano.elegirPieza(bp.dataset.pieza); pintarPanel(); return; }
+  const e0 = estanciaElegida();
+  const piezaActiva = () => (e0 ? piezasDe(p.estancias, e0.id).find(x => x.id === plano.piezaActiva()) || e0 : null);
+  const br = t.closest('[data-recortar]');
+  if (br && e0) {
+    const otra = br.dataset.recortar;
+    const [cede, queda] = br.dataset.cede === 'esta' ? [e0.id, otra] : [otra, e0.id];
+    const res = recortar(p.estancias, cede, queda, i => `${uid()}${i}`);
+    if (!res) return;
+    if (!res.piezas.length) { toast('Se la comería entera: muévela mejor'); return; }
+    pasoAtras();
+    const nombreCede = p.estancias.find(x => x.id === cede)?.nombre || '';
+    p.estancias = sustituir(p.estancias, cede, res.piezas);
+    recalcular(); plano.pintar(); pintarPanel();
+    toast(`«${nombreCede}» recortada${res.piezas.length > 1 ? `: queda en ${res.piezas.length === 2 ? 'L' : 'piezas'}` : ''} (${fmtN(res.perdido, 1)} m² menos)`, 3000);
+    return;
+  }
+  if (t.closest('[data-ed-pieza]') && e0) {
+    pasoAtras();
+    const junto = piezaActiva();
+    const libre = rr => !p.estancias.some(x => { const i = interseccion(x, rr); return i && i.w * i.h > 0.01; });
+    const nueva = piezaNueva(p.estancias, junto.id, uid(), libre);
+    if (!nueva) return;
+    p.estancias.push(nueva);
+    plano.elegirPieza(nueva.id);
+    recalcular(); plano.pintar(); pintarPanel();
+    toast('Pieza añadida: estírala con sus asas hasta donde quieras (para una L o una entrada)', 3500);
+    return;
+  }
+  if (t.closest('[data-quitar-pieza]') && e0) {
+    const pz = piezaActiva();
+    if (!pz || pz.id === e0.id) return;
+    pasoAtras();
+    p.estancias = quitarPieza(p.estancias, pz.id);
+    plano.elegirPieza(e0.id);
+    recalcular(); plano.pintar(); pintarPanel();
+    return;
+  }
   const bt = t.closest('[data-tam]');
   const bm = t.closest('[data-mover]');
-  if ((bt || bm) && estanciaElegida()) {
-    const e = estanciaElegida();
-    if (bt) cambiarTam(e, bt.dataset.tam, Number(bt.dataset.d));
-    else mover(e, bm.dataset.mover, Number(bm.dataset.d));
+  if ((bt || bm) && e0) {
+    pasoAtras();
+    if (bt) cambiarTam(piezaActiva(), bt.dataset.tam, Number(bt.dataset.d));
+    else mover(e0, bm.dataset.mover, Number(bm.dataset.d), p.estancias);
     recalcular(); pintarChips(); plano.pintar(); refrescarPanel();
     return;
   }
-  if (t.id === 'est-ok') { seleccion = null; pintarPlano(); }
-  else if (t.id === 'est-dup') {
+  if (t.id === 'est-ok') {
+    const id = seleccion;
+    seleccion = null;
+    plano.pintar(); pintarPanel();
+    if (editando && id) revisarAhora({ foco: id });
+  } else if (t.id === 'est-dup') {
+    pasoAtras();
     const r_ = duplicar(s.plano, planta, estanciaElegida(), uid());
     if (!r_) return;
     seleccion = r_.e.id;
+    plano.elegirPieza(r_.e.id);
     recalcular(); pintarPlano();
     if (r_.pisa) toast('La copia no cabe libre: está encima de otra, muévela', 3000);
   } else if (t.id === 'est-del') {
     const e = estanciaElegida();
-    if (!confirm(`¿Quitar «${e.nombre}»?`)) return;
-    p.estancias = p.estancias.filter(x => x !== e);
+    if (!e) return;
+    pasoAtras();
+    const quitar = new Set(piezasDe(p.estancias, e.id).map(x => x.id));
+    p.estancias = p.estancias.filter(x => !quitar.has(x.id));
     seleccion = null;
     recalcular(); pintarPlano();
-    toast(`Quitado «${e.nombre}». Si te arrepientes, Versiones guarda el plano de antes`, 3500);
+    toast(`Quitado «${e.nombre}». ↶ lo devuelve`, 3000);
   } else if (t.id === 'plano-partida') {
-    if (!confirm('¿Volver al plano de partida? La distribución que usas queda guardada en Distribuciones.')) return;
+    if (!confirm('¿Volver al plano de partida? El boceto que usas queda guardado en Bocetos.')) return;
     guardarActual(s);
     versionar(s, { auto: true, origen: origenVersion, mensaje: 'Antes de volver al plano de partida' });
     s.plano = copia(PLANO); seleccion = null;
     versionar(s, { origen: origenVersion, mensaje: 'Vuelves al plano de partida' });
     recalcular(); pintarPlano();
   } else if (t.closest('[data-dist-usar]')) {
-    versionar(s, { auto: true, origen: origenVersion, mensaje: 'Antes de cambiar de distribución' });
+    versionar(s, { auto: true, origen: origenVersion, mensaje: 'Antes de cambiar de boceto' });
     const res = usarDistribucion(s, t.closest('[data-dist-usar]').dataset.distUsar);
     if (!res) return;
+    hoja = null; historia.atras = []; historia.adelante = [];
     versionar(s, { origen: origenVersion, mensaje: `Pasas a «${res.ahora}»` });
     comparando = null;
     seleccion = null; recalcular(); pintarPlano();
-    toast(`Ahora usas «${res.ahora}»; «${res.antes}» queda guardada`);
+    toast(`Ahora usas «${res.ahora}»; «${res.antes}» queda guardado en Bocetos`);
   } else if (t.closest('[data-dist-borrar]')) {
     const id = t.closest('[data-dist-borrar]').dataset.distBorrar;
     const d = distribucionesDe(s).find(x => x.id === id);
@@ -1764,6 +2189,7 @@ $('#plano-panel').addEventListener('click', ev => {
     const id = t.closest('[data-version-volver]').dataset.versionVolver;
     const v = versionesDe(s).find(x => x.id === id);
     if (!v || !confirm(`¿Volver a la versión del ${fechaHora(v.fecha)}? La de ahora queda guardada en el historial.`)) return;
+    pasoAtras();
     volverA(s, id, { origen: origenVersion });
     comparando = null; seleccion = null;
     recalcular(); guardarCambio(); pintarPlano();
@@ -1776,6 +2202,8 @@ $('#plano-panel').addEventListener('click', ev => {
     toast('Versión guardada');
   } else if (t.closest('[data-versiones-todas]')) {
     versionesTodas = true; pintarPanel();
+  } else if (t.closest('[data-versiones-boceto-todas]')) {
+    versionesBocetoTodas = true; pintarPanel();
   } else if (t.closest('[data-dist-copia]')) {
     const antes = distribucionesDe(s).length;
     const d = guardarActual(s, `Copia de ${nombreDe(s.plano)}`);
@@ -1813,6 +2241,7 @@ $('#plano-panel').addEventListener('change', ev => {
   if ('estPlanta' in ev.target.dataset) {
     const e = estanciaElegida(), a = ev.target.value;
     if (!e || !a) return;
+    pasoAtras();
     if (!aOtraPlanta(s.plano, e.id, planta, a)) return;
     planta = a;  // se va con ella, sigue elegida
     recalcular(); pintarPlano();
@@ -1822,17 +2251,108 @@ $('#plano-panel').addEventListener('change', ev => {
   const k = ev.target.dataset.est;
   const e = estanciaElegida();
   if (!k || !e) return;
+  const ps = piezasDe(plantaActual().estancias, e.id);
   if (k === 'nombre' || k === 'tipo') {
-    e[k] = ev.target.value || e[k];
+    pasoAtras();
+    for (const x of ps) x[k] = ev.target.value || x[k];
   } else {
     const v = numero(ev.target.value);
     if (v === null || ((k === 'w' || k === 'h') && v < 0.3)) { toast('Escribe una medida válida'); return; }
-    e[k] = r2(v);
+    pasoAtras();
+    // las medidas y la posición, de la pieza que tiene las asas
+    const activa = ps.find(x => x.id === plano.piezaActiva()) || e;
+    activa[k] = r2(v);
   }
   recalcular();
   pintarChips();
   plano.pintar();
   refrescarPanel();
+});
+
+// ══════════════════ DIAGNÓSTICO (🩺) ══════════════════
+// Lo que ve la app cuando algo falla, a tu repositorio privado (perfil/diagnostico/) para
+// que Claude lo lea, o copiado para pegarlo en el chat. Ver diagnostico.js.
+async function versionApp() {
+  try { return (await (await fetch('sw.js', { cache: 'no-store' })).text()).match(/VERSION = '([^']+)'/)?.[1] || ''; } catch { return ''; }
+}
+/** Lo que está mirando: la pestaña, la planta, el editor, la revisión, el 3D y el texto de abajo. */
+function estadoApp() {
+  const v3 = $('#plano-3d');
+  return {
+    vista, planta, editando, seleccion, hoja, zoom: plano.zoom(), calle: plano.calleIzquierda() ? 'izquierda' : 'abajo',
+    revision: revision ? { origen: revision.origen, cambios: revision.todos.map(c => `${c.planta}: ${c.texto}`) } : null,
+    capas: capasPlano,
+    plano: { nombre: s.plano.nombre || '', plantas: s.plano.plantas.map(p => ({ id: p.id, estancias: p.estancias.length, piezas: p.estancias.filter(e => e.de).length })) },
+    parcela: s.parcela ? { giro: s.parcela.giro ?? 0, desdeCalle: s.parcela.desdeCalle ?? null, subida: s.parcela.subida ?? null } : null,
+    v3: vista3d && v3 && !v3.hidden ? { ...vista3d.estado(), ...Object.fromEntries(Object.entries(v3.dataset)) } : null,
+    ia: { clave: !!claveIA(), pidiendo: iaEstado.pidiendo, error: iaEstado.error || '' },
+    texto: ($(`#view-${vista}`)?.innerText || '').replace(/\s+\n/g, '\n').slice(0, 2500),
+  };
+}
+function pintarDiagnostico() {
+  let d = $('#diag');
+  if (!d) { d = document.createElement('div'); d.id = 'diag'; d.className = 'diag'; document.body.append(d); }
+  const con = conectado(configPerfil());
+  d.innerHTML = `<div class="diag-caja" data-verify="diagnostico" role="dialog" aria-label="Mandar a Claude lo que ves">
+    <b>🩺 Mandar a Claude lo que ves</b>
+    <p class="hint">Escribe o dicta qué falla. Se manda con lo que tiene la app ahora: la versión, la pantalla, los últimos errores, lo que estás mirando y una captura. Va a tu repositorio privado y lo leo de ahí.</p>
+    <textarea data-diag-nota rows="3" placeholder="Ej.: el 3D se queda en negro al abrirlo"></textarea>
+    <div class="ed-acciones">
+      ${puedeDictar() ? '<button data-diag-dictar>🎙 Dictar</button>' : ''}
+      <button class="primary" data-diag-enviar${con ? '' : ' disabled'}>Enviar a Claude</button>
+      <button data-diag-copiar>Copiar</button>
+      <button class="ghost" data-diag-cerrar>Cerrar</button>
+    </div>
+    ${con ? '' : '<p class="hint">Para enviarlo hace falta tener GitHub conectado (Resumen › Tus datos). Mientras, «Copiar» y lo pegas en el chat.</p>'}
+  </div>`;
+  d.hidden = false;
+  setTimeout(() => $('[data-diag-nota]')?.focus(), 50);
+}
+async function informeAhora() {
+  return informeDiagnostico({ nota: $('[data-diag-nota]')?.value || '', version: await versionApp(), build: enApk() ? String(versionInstalada() || '') : '', apk: enApk(), estado: estadoApp() });
+}
+const blobABase64 = b => new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => res(''); fr.readAsDataURL(b); });
+async function enviarDiagnostico() {
+  const boton = $('[data-diag-enviar]');
+  if (boton) { boton.disabled = true; boton.textContent = 'Enviando…'; }
+  const cfg = configPerfil();
+  try {
+    const inf = await informeAhora();
+    const base = `perfil/diagnostico/${marcaDiagnostico()}`;
+    const ficheros = [{ ruta: `${base}.json`, base64: aBase64(JSON.stringify(inf, null, 1)) }];
+    // la captura: el 3D si está a la vista; si no, el plano (un SVG que se ve solo)
+    if (vista === 'plano' && planta === '3d' && vista3d) {
+      const b = await vista3d.captura(1200);
+      if (b) ficheros.push({ ruta: `${base}.jpg`, base64: await blobABase64(b) });
+    } else if (vista === 'plano' && !$('#plano-svg').hidden) {
+      let css = '';
+      try { css = await (await fetch('assets/css/casa.css')).text(); } catch { /* sin estilos */ }
+      ficheros.push({ ruta: `${base}.svg`, base64: aBase64(svgSuelto($('#plano-svg'), css)) });
+    }
+    const nota = inf.nota ? `: ${inf.nota.slice(0, 60)}` : '';
+    await subirFicheros(cfg, ficheros, `Diagnóstico desde ${enApk() ? 'el móvil' : 'la web'}${nota}`);
+    $('#diag').hidden = true;
+    toast('Enviado: lo leo en tu repositorio', 3000);
+  } catch (e) {
+    toast(`No se ha podido enviar: ${e?.message || e}. Prueba «Copiar»`, 4000);
+    if (boton) { boton.disabled = false; boton.textContent = 'Enviar a Claude'; }
+  }
+}
+$('#diagnostico')?.addEventListener('click', () => pintarDiagnostico());
+document.addEventListener('click', async ev => {
+  if (!ev.target.closest?.('#diag')) return;
+  if (ev.target.closest('[data-diag-cerrar]') || ev.target.id === 'diag') { $('#diag').hidden = true; return; }
+  if (ev.target.closest('[data-diag-enviar]')) { enviarDiagnostico(); return; }
+  if (ev.target.closest('[data-diag-copiar]')) {
+    const inf = await informeAhora();
+    toast(await copiarTexto(JSON.stringify(inf, null, 1)) ? 'Copiado: pégalo en el chat con Claude' : 'No se ha podido copiar', 3000);
+    return;
+  }
+  if (ev.target.closest('[data-diag-dictar]')) {
+    const t = await dictar().catch(() => '');
+    const a = $('[data-diag-nota]');
+    if (t && a) a.value = (a.value ? `${a.value} ` : '') + t;
+  }
 });
 
 // ══════════════════ ENERGÍA ══════════════════

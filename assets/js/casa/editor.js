@@ -1,7 +1,11 @@
 // editor.js — el editor de estancias, en funciones puras: lo que se puede añadir (con
 // su tamaño de costumbre), dónde cabe dentro de la casa sin pisar nada, crecer, encoger,
 // mover y llevarla a otra planta. Las cuentas, aquí; los botones, en casa.js.
+// Una estancia puede ser de varias piezas (piezas.js): duplicar, moverla, llevarla a otra
+// planta o ver con qué se pisa va con todas ellas.
 // Pruebas: test/editor.test.mjs.
+
+import { piezasDe, mismaEstancia } from './piezas.js';
 
 // Lo que se añade de un toque. Los nombres cuentan: con ellos sabe la app qué es cada
 // estancia (claseDe, en volumen.js) para las ventanas, las reglas y los muebles.
@@ -80,14 +84,22 @@ export function nuevaEstancia(plano, plantaId, plantillaId, id) {
   return { e, pisa: sitio.pisa };
 }
 
-/** Una copia de la estancia, en el primer sitio libre de la misma planta. */
+/** Una copia de la estancia (con todas sus piezas), en el primer sitio libre de la misma planta. */
 export function duplicar(plano, plantaId, e, id) {
   const p = plano.plantas.find(x => x.id === plantaId);
   if (!p || !e) return null;
-  const sitio = sitioLibre(p.estancias, e.w, e.h, cajaDe(plano));
-  const c = { ...e, id, nombre: `${e.nombre} (copia)`, x: sitio.x, y: sitio.y };
-  p.estancias.push(c);
-  return { e: c, pisa: sitio.pisa };
+  const ps = piezasDe(p.estancias, e.id);
+  const x0 = Math.min(...ps.map(q => q.x)), y0 = Math.min(...ps.map(q => q.y));
+  const w = Math.max(...ps.map(q => q.x + q.w)) - x0, h = Math.max(...ps.map(q => q.y + q.h)) - y0;
+  const sitio = sitioLibre(p.estancias, w, h, cajaDe(plano));
+  const nombre = `${ps[0].nombre} (copia)`;
+  const copias = ps.map((q, i) => {
+    const c = { ...q, id: i ? `${id}-${i}` : id, nombre, x: r2(sitio.x + q.x - x0), y: r2(sitio.y + q.y - y0) };
+    if (i) c.de = id; else delete c.de;
+    return c;
+  });
+  p.estancias.push(...copias);
+  return { e: copias[0], pisa: sitio.pisa };
 }
 
 /** Crecer o encoger por un lado (w o h), en pasos de 10 cm, sin bajar de MIN. */
@@ -97,10 +109,10 @@ export function cambiarTam(e, lado, d) {
   return e;
 }
 
-/** Mover en x o en y. */
-export function mover(e, eje, d) {
+/** Mover en x o en y (con todas sus piezas, si se le da la planta). */
+export function mover(e, eje, d, estancias = null) {
   if (eje !== 'x' && eje !== 'y') return e;
-  e[eje] = r2(e[eje] + d);
+  for (const q of estancias ? piezasDe(estancias, e.id) : [e]) q[eje] = r2(q[eje] + d);
   return e;
 }
 
@@ -113,12 +125,20 @@ export function aOtraPlanta(plano, id, de, a) {
   const pDe = plano.plantas.find(x => x.id === de), pA = plano.plantas.find(x => x.id === a);
   const e = pDe?.estancias.find(x => x.id === id);
   if (!e || !pA) return null;
-  pDe.estancias = pDe.estancias.filter(x => x !== e);
-  pA.estancias.push(e);
-  return e;
+  const ps = piezasDe(pDe.estancias, e.id);
+  pDe.estancias = pDe.estancias.filter(x => !ps.includes(x));
+  pA.estancias.push(...ps);
+  return ps[0];
 }
 
 /** Con qué estancias de su planta se pisa (para decirlo al moverla). */
 export function pisadas(p, e) {
-  return (p?.estancias || []).filter(x => x !== e && x.tipo !== 'hueco' && e.tipo !== 'hueco' && pisan(x, e, 0.05));
+  const es = p?.estancias || [];
+  const mias = e ? piezasDe(es, e.id) : [];
+  const out = [];
+  for (const x of es) {
+    if (mias.includes(x) || mias.some(m => mismaEstancia(m, x)) || x.tipo === 'hueco' || e.tipo === 'hueco') continue;
+    if (mias.some(m => pisan(x, m, 0.05)) && !out.some(o => (o.de || o.id) === (x.de || x.id))) out.push(x.de ? es.find(y => y.id === x.de) || x : x);
+  }
+  return out;
 }
