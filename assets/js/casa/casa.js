@@ -344,6 +344,21 @@ function dineroHTML(e) {
   </div>`;
 }
 
+// Requisitos privados sincronizados con el proyecto; no contienen productos aprobados por defecto.
+function decisionesProyectoHTML() {
+  const ds = Array.isArray(s.especificacionesProyecto?.decisiones) ? s.especificacionesProyecto.decisiones : [];
+  if (!ds.length) return '';
+  const lista = v => Array.isArray(v) && v.length ? '<ul>' + v.map(x => '<li>' + esc(typeof x === 'string' ? x : JSON.stringify(x)) + '</li>').join('') + '</ul>' : '';
+  return '<div class="card" data-verify="especificaciones-proyecto"><h2>Decisiones del proyecto</h2>'
+    + '<p class="hint">Requisitos y propuestas de diseño. No son productos contratados ni partidas valoradas.</p>'
+    + ds.filter(d => d && typeof d === 'object').map(d =>
+      '<details class="exp"><summary>' + esc(d.id || '') + ' · ' + esc(d.tema || '') + '</summary>'
+      + '<p class="hint">' + esc(d.estado || '') + '</p><p>' + esc(d.requisito || '') + '</p>'
+      + lista(d.criteriosPropuestos || d.criterios) + lista(d.alternativas)
+      + (d.pendiente ? '<p><b>Pendiente:</b> ' + esc(d.pendiente) + '</p>' : '') + '</details>').join('')
+    + '</div>';
+}
+
 function pintarResumen() {
   recordarAbiertos($('#resumen'));
   const e = esc_();
@@ -383,6 +398,8 @@ function pintarResumen() {
       </div>`).join('')}</div>
       ${fila('<b>Total</b>', `<b>${fmtEur(t.total)}</b>`)}
     </div>
+
+    ${decisionesProyectoHTML()}
 
     ${dineroHTML(e)}
 
