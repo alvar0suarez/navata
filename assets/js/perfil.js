@@ -189,7 +189,27 @@ export async function sincronizarFichero(cfg, clave, local, { buscar = fetch, so
     if (remoto.sha !== (base?.sha ?? null) || aqui === undefined || igual(aqui, antes)) return { subido: false, traido: false, conflictos: 0 };
   }
 
-  const { valor, conflictos } = fundir(antes, aqui, alla);
+  const fusion = fundir(antes, aqui, alla);
+  // Un reinicio explícito de diseño es una frontera de historial. No mezclar
+  // planos, bocetos ni versiones de generaciones distintas; las demás claves
+  // siguen usando la fusión habitual. El conflicto conserva copia remota.
+  const generacion = o => Number.isSafeInteger(o?.generacionDiseno) ? o.generacionDiseno : 0;
+  if (clave === 'casa' && aqui && alla && generacion(aqui) !== generacion(alla)) {
+    const nuevo = generacion(alla) > generacion(aqui) ? alla : aqui;
+    const viejo = nuevo === alla ? aqui : alla;
+    for (const k of ['plano', 'distribuciones', 'versiones', 'generacionDiseno']) {
+      if (Object.hasOwn(nuevo, k)) fusion.valor[k] = nuevo[k];
+      else delete fusion.valor[k];
+    }
+    fusion.conflictos.push({ ruta: 'generacionDiseno', remoto: alla.generacionDiseno });
+    // Guardar también el lado local si es el anterior: puede contener ediciones
+    // sin sincronizar. Si falla la copia, no se escribe ni se sustituye el estado.
+    if (viejo === aqui) {
+      await gh.escribir(`perfil/conflictos/casa-local-generacion-${marca()}.json`,
+        JSON.stringify(aqui, null, 1), null, 'Copia local antes de reiniciar diseño');
+    }
+  }
+  const { valor, conflictos } = fusion;
   const texto = JSON.stringify(valor, null, 1);
   const traido = valor !== undefined && !igual(valor, aqui);
   if (traido && !soloSubir) local.escribir(valor);
