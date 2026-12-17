@@ -87,6 +87,49 @@ ok('tus números se guardan', conFinanzas.propios === 150000 && conFinanzas.pres
 const anchoRes = await p.$eval('#resumen', el => el.scrollWidth - el.clientWidth);
 ok('el resumen cabe a lo ancho', anchoRes <= 1, String(anchoRes));
 
+// ── el plan de dinero: cuándo llega y qué lo acerca (cifras inventadas) ──
+const modoDinero = () => p.getAttribute('[data-verify="dinero"]', 'data-modo');
+const finalDinero = async () => Number(await p.getAttribute('[data-fin-final]', 'data-fin-final'));
+const rellenar = async (k, v) => { await p.fill(`[data-plan="${k}"]`, v); await p.dispatchEvent(`[data-plan="${k}"]`, 'change'); };
+const mesMenos = (t, n) => { const [a, m] = t.split('-').map(Number); const i = a * 12 + m - 1 - n; return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`; };
+await p.click('[data-plan-crear]');
+ok('con un plan, la tarjeta cambia de modo', await modoDinero() === 'plan');
+ok('el plan empieza con tus ahorros de ahora, y abierto', await p.inputValue('[data-plan="ahorroHoy"]') === '150.000' && await p.isVisible('[data-plan="ahorroMes"]'));
+await rellenar('ahorroMes', '3.000');
+await rellenar('donacion', '50.000');
+await rellenar('netoMes', '6.000');
+const pronto = await p.getAttribute('[data-fin-pronto]', 'data-fin-pronto');
+ok('dice lo más pronto que llega', /^\d{4}-\d{2}$/.test(pronto), pronto);
+ok('empezando entonces, no falta', await finalDinero() <= 0, String(await finalDinero()));
+const prestaPlan = Number(await p.getAttribute('[data-fin-prestamo]', 'data-fin-prestamo'));
+ok('el banco presta lo que cabe en el 35 % del sueldo', Math.abs(prestaPlan - 498085) < 1000, String(prestaPlan));
+await rellenar('inicio', mesMenos(pronto, 12));
+ok('un año antes, falta', await finalDinero() > 0 || Number(await p.getAttribute('[data-fin-peor]', 'data-fin-peor')) > 0);
+await p.click('[data-plan-pronto]');
+ok('«lo antes posible» vuelve a la fecha en que llega', await p.inputValue('[data-plan="inicio"]') === pronto && await finalDinero() <= 0);
+await p.click('[data-exp="fin-palancas"] > summary');
+await p.waitForSelector('[data-verify="fin-palancas"] li');
+ok('qué lo acerca: cada palanca con su fecha', (await p.$$('[data-palanca]')).length >= 4
+  && (await p.textContent('[data-palanca="ahorro"]')).includes('antes'), (await p.textContent('[data-palanca="ahorro"]')).trim());
+await p.click('[data-exp="fin-anios"] > summary');
+await p.waitForSelector('[data-verify="fin-anios"] .ft-l');
+ok('año a año, lo que puedes gastar', (await p.$$('[data-verify="fin-anios"] .ft-l')).length === 8);
+await p.click('[data-exp="fin-casas"] > summary');
+await p.waitForSelector('[data-verify="fin-casas"] li');
+ok('y cuándo llega cada distribución', (await p.textContent('[data-verify="fin-casas"]')).includes('la que usas'));
+await p.$eval('[data-verify="dinero"]', el => el.scrollIntoView({ block: 'start' }));
+await p.screenshot({ path: `${OUT}/casa-plan.png` });
+await p.waitForTimeout(500);
+const planGuardado = await p.evaluate(() => JSON.parse(localStorage.getItem('navata.casa.v1')).finanzas.plan);
+ok('el plan se guarda, sin fecha fija', planGuardado.ahorroMes === 3000 && planGuardado.netoMes === 6000 && planGuardado.donacion === 50000
+  && !('inicio' in planGuardado), JSON.stringify(planGuardado));
+await p.click('[data-plan-apagar]');
+ok('se vuelve a las cifras a mano', await modoDinero() === 'mano' && await p.inputValue('[data-fin="propios"]') === '150.000');
+await p.click('[data-plan-usar]');
+ok('y otra vez al plan, sin perderlo', await modoDinero() === 'plan' && await p.inputValue('[data-plan="ahorroMes"]') === '3.000');
+const anchoPlan = await p.$eval('#resumen', el => el.scrollWidth - el.clientWidth);
+ok('con el plan, el resumen cabe a lo ancho', anchoPlan <= 1, String(anchoPlan));
+
 // ── obra › calidades: la chimenea suma ──
 await p.click('[data-view="obra"]');
 ok('Obra abre en Calidades', await p.isVisible('#calidades .seg-sub') && await p.isVisible('[data-cal="chimenea"]'));

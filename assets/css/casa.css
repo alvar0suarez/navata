@@ -527,6 +527,26 @@ dl.ordenanza dd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--txt
 .pm-cab,.pm-l{display:flex;justify-content:space-between;gap:10px;font-size:13px;font-variant-numeric:tabular-nums}
 .pm-l{color:var(--txt2);font-size:12.5px;padding-left:10px}
 .pm-banco{color:#3ccfb0}
+.fin-cuando p{margin:4px 0;font-size:14px;line-height:1.45}
+.fin-cuando b{color:var(--accent2)}
+.fin-cuando p.fin-mal{color:var(--danger)}
+.fin-inicio{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:8px 0 2px}
+.fin-inicio label{flex:0 1 230px}
+.fin-estim{color:var(--warn)}
+.fin-campos2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fin-plan h3{font-size:12.5px;font-weight:600;color:var(--txt);margin:12px 0 2px}
+.fin-plan label small{color:var(--warn);font-size:10.5px}
+.fin-plan label.por-confirmar input{border-color:var(--warn)}
+.fin-tabla{font-size:13px;font-variant-numeric:tabular-nums;margin-top:4px}
+.ft-cab,.ft-l{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.ft-cab{color:var(--txt2);font-size:11.5px;padding-top:2px}
+.ft-cab span+span,.ft-l span+span{text-align:right}
+.ft-l span:nth-child(2){color:var(--danger)}
+.ft-l.ok span:nth-child(2){color:var(--accent2)}
+.fin-palancas,.fin-casas{list-style:none;padding:0;margin:4px 0}
+.fin-palancas li,.fin-casas li{display:flex;flex-direction:column;gap:2px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.4}
+.fin-palancas li>span,.fin-casas li>span+span{color:var(--txt2);font-size:12.5px;font-variant-numeric:tabular-nums}
+.fin-casas li.usa>span:first-child{color:var(--accent)}
 
 .enlaces-paso .docs{list-style:none;padding-left:0;margin:4px 0}
 
