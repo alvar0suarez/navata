@@ -18,7 +18,8 @@ import { volumenDe, huecosDe } from './volumen.js';
 import { mueblesDe, tabiquesDe } from './interior.js';
 import { CAPAS, capasDe, anchosDePaso, tabiquesEnPlano, TEXTO_PASO, PASO } from './visor.js';
 import { versionesDe, ultimaVersion, versionar, volverA, diferencias, lineasCambio, resumenCambios, mismoPlano } from './versiones.js';
-import { calendario, finanzasDe, ticksEuros, eurosCorto, FASES } from './pagos.js';
+import { calendario, finanzasDe, ticksEuros, eurosCorto, FASES, MES_OBRA, faseDe, primerMes, sobreEn, porAnios, palancas } from './pagos.js';
+import { planDe, mesDe, textoMes, nombreMes, mesDeFecha } from './dinero.js';
 import { patronesDe, deseosDe } from './patrones.js';
 import { ahorroDe, alternarTarea, expedienteDe, PUEDES } from './ahorro.js';
 import { enApk, puedeDictar, dictar, versionInstalada } from '../nativo.js';
@@ -304,7 +305,7 @@ function graficaPagos(c) {
       <path class="gp-pagado" d="${linea(c.pagado)}"/>
       <circle class="gp-fin gp-pagado-fin" cx="${x(n - 1).toFixed(1)}" cy="${y(c.pagado[n - 1]).toFixed(1)}" r="4"/>
       <circle class="gp-fin gp-tienes-fin" cx="${x(n - 1).toFixed(1)}" cy="${y(c.disponible[n - 1]).toFixed(1)}" r="4"/>
-      ${[0, 6, 12, 18].filter(i => i < n).map(i => `<text class="gp-eje" x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${i ? `mes ${i}` : 'hoy'}</text>`).join('')}
+      ${[0, 6, 12, 18].filter(i => i < n).map(i => `<text class="gp-eje" x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${c.plan ? mesCorto(c.plan.inicio + i) : i ? `mes ${i}` : 'hoy'}</text>`).join('')}
       <line class="gp-cursor" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}" visibility="hidden"/>
       <rect class="gp-toque" x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}"/>
     </svg>
@@ -313,13 +314,41 @@ function graficaPagos(c) {
 }
 
 let calendarioActual = null;
+// Cada mes de los pagos: con plan, su fecha; sin él, contado desde hoy.
+const MES_CORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const mesCorto = i => `${MES_CORTO[i % 12]} ${Math.floor(i / 12)}`;
+const mayus = t => t.charAt(0).toUpperCase() + t.slice(1);
+const mesDePago = (c, i) => (c.plan ? mayus(nombreMes(c.plan.inicio + i)) : i ? `Mes ${i}` : 'Hoy');
+const pctTxt = v => `${(Math.round(v * 10000) / 100).toLocaleString('es-ES')} %`;
+const aniosMeses = n => {
+  const a = Math.floor(n / 12), m = n % 12;
+  return [a ? `${a} año${a > 1 ? 's' : ''}` : '', m ? `${m} mes${m > 1 ? 'es' : ''}` : ''].filter(Boolean).join(' y ');
+};
+
 function dineroHTML(e) {
+  const p = planDe(s);
+  return p ? dineroPlanHTML(e, p) : dineroManualHTML(e);
+}
+
+function pagosMesHTML(c) {
+  return `<details class="exp" data-exp="pagos-mes"${abierto('pagos-mes')}><summary>Los pagos, mes a mes</summary>
+      <div class="pagos-mes">${Array.from({ length: c.meses }, (_, i) => i).filter(i => c.porMes[i] > 0).map(i => {
+        const ps = c.pagos.filter(p => p.mes === i);
+        const juntos = Object.values(ps.reduce((o, p) => { (o[p.concepto] ??= { concepto: p.concepto, importe: 0 }).importe += p.importe; return o; }, {}));
+        return `<div class="pm"><div class="pm-cab"><b>${mesDePago(c, i)}</b><span>${fmtEur(c.porMes[i])}</span></div>
+          ${juntos.map(p => `<div class="pm-l"><span>${esc(p.concepto)}</span><span>${fmtEur(p.importe)}</span></div>`).join('')}
+          ${c.banco[i] > 0 ? `<div class="pm-l pm-banco"><span>El banco da</span><span>${fmtEur(c.banco[i])}</span></div>` : ''}</div>`;
+      }).join('')}</div>
+    </details>`;
+}
+
+function dineroManualHTML(e) {
   const f = finanzasDe(s);
   const c = calendarioActual = calendario(s, r);
   const num = k => `<label>${{ propios: 'Tus ahorros', prestamo: 'Préstamo', tope: 'Tu tope' }[k]}<input type="text" inputmode="numeric" data-fin="${k}" value="${f[k] ? fmtN(f[k]) : ''}" placeholder="—"></label>`;
   const conTodo = c.propios + c.prestamo;
   const estado = c.final > 0 ? 'mal' : 'ok';
-  return `<div class="card dinero" data-verify="dinero">
+  return `<div class="card dinero" data-verify="dinero" data-modo="mano">
     <h2>Cómo lo pagas</h2>
     <div class="fin-campos">${num('propios')}${num('prestamo')}${num('tope')}</div>
     <div class="filas">
@@ -332,17 +361,224 @@ function dineroHTML(e) {
     ${c.pedido > c.totalObra ? `<p class="hint">El banco no presta más que la obra: de los ${fmtEur(c.pedido)}, cuenta ${fmtEur(c.prestamo)}.</p>` : ''}
     ${graficaPagos(c)}
     <p class="hint">Antes de que el banco dé nada (proyecto, licencia, notaría y seguros) pagas ${fmtEur(c.antesDelBanco)} de tu bolsillo. Fechas y repartos orientativos: anteproyecto y licencia, unos 8 meses; la obra, unos 12. El banco paga contra certificaciones de obra. Los honorarios, la licencia y la notaría van con tus ahorros.</p>
-    <details class="exp" data-exp="pagos-mes"${abierto('pagos-mes')}><summary>Los pagos, mes a mes</summary>
-      <div class="pagos-mes">${Array.from({ length: c.meses }, (_, i) => i).filter(i => c.porMes[i] > 0).map(i => {
-        const ps = c.pagos.filter(p => p.mes === i);
-        const juntos = Object.values(ps.reduce((o, p) => { (o[p.concepto] ??= { concepto: p.concepto, importe: 0 }).importe += p.importe; return o; }, {}));
-        return `<div class="pm"><div class="pm-cab"><b>${i ? `Mes ${i}` : 'Hoy'}</b><span>${fmtEur(c.porMes[i])}</span></div>
-          ${juntos.map(p => `<div class="pm-l"><span>${esc(p.concepto)}</span><span>${fmtEur(p.importe)}</span></div>`).join('')}
-          ${c.banco[i] > 0 ? `<div class="pm-l pm-banco"><span>El banco da</span><span>${fmtEur(c.banco[i])}</span></div>` : ''}</div>`;
-      }).join('')}</div>
-    </details>
+    ${pagosMesHTML(c)}
+    ${s.finanzas?.plan
+      ? `<div class="btn-row"><button class="ghost mini" data-plan-usar>Usar tu plan de dinero</button></div>`
+      : `<p class="hint">Con un plan (lo que ahorras al mes, lo que te dan, tu sueldo) se sabe cuándo llega el dinero y cuánto puedes gastar.</p>
+        <div class="btn-row"><button class="ghost mini" data-plan-crear>Hacer un plan de dinero</button></div>`}
   </div>`;
 }
+
+// ── el plan de dinero (dinero.js): lo que tienes mes a mes, cuándo llega y qué lo acerca ──
+// Lo que cuesta calcular (la fecha, cada año, las palancas) se guarda mientras no cambie
+// nada de lo que lo mueve: tu dinero, el escenario, el presupuesto y el mes en curso.
+const memoPlan = new Map();
+function plCalc(nombre, fn) {
+  const e = esc_();
+  const k = nombre + JSON.stringify([s.finanzas, e, r.resumen[e], r.subtotales.vivienda[e], r.subtotales.sotano[e],
+    r.subtotales.exterior[e], s.supuestos.ivaObra, mesDeFecha()]);
+  if (!memoPlan.has(k)) { if (memoPlan.size > 60) memoPlan.clear(); memoPlan.set(k, fn()); }
+  return memoPlan.get(k);
+}
+/** Cuándo se cuenta que empiezas: el mes que pusiste o, si no, lo más pronto que llega (este mes, si no llega). */
+function inicioPlan(p) {
+  const pm = plCalc('primer', () => primerMes(s, r, { plan: p }));
+  return { pm, I: p.inicio ?? pm ?? Math.max(mesDeFecha(), p.hoy), fijado: p.inicio !== null };
+}
+
+/** Los campos del plan, por grupos. fin: van en s.finanzas, no en el plan (los usa también lo de a mano). */
+const CAMPOS_PLAN = [
+  { grupo: 'Lo tuyo', campos: [
+    { k: 'ahorroHoy', t: 'Ahorrado para la casa', tipo: 'eur', corto: 'lo ahorrado' },
+    { k: 'hoy', t: 'A fecha de', tipo: 'mes', corto: 'la fecha de lo ahorrado' },
+    { k: 'ahorroMes', t: 'Ahorras al mes', tipo: 'eur', corto: 'lo que ahorras al mes' },
+    { k: 'ahorroDesde', t: 'Desde', tipo: 'mes', corto: 'desde cuándo ahorras' },
+    { k: 'donacion', t: 'Te dan (al empezar)', tipo: 'eur', corto: 'lo que te dan' },
+    { k: 'colchon', t: 'Colchón, que no se toca', tipo: 'eur', corto: 'el colchón' },
+  ] },
+  { grupo: 'Tu sueldo y lo que debes', campos: [
+    { k: 'netoMes', t: 'Sueldo neto al mes', tipo: 'eur', corto: 'el sueldo neto' },
+    { k: 'otrasCuotas', t: 'Otro préstamo: cuota', tipo: 'eur', corto: 'la cuota del otro préstamo' },
+    { k: 'otrasSaldo', t: 'Lo que queda por pagar', tipo: 'eur', corto: 'lo que queda del otro préstamo' },
+    { k: 'otrasHasta', t: 'Sin cuota desde', tipo: 'mes', corto: 'cuándo se acaba el otro préstamo' },
+  ], marcas: [
+    { k: 'cancelar', t: 'Cancelarlo con tus ahorros al firmar la hipoteca' },
+    { k: 'cuotaAlAhorro', t: 'Cuando se acabe, lo que pagabas va al ahorro' },
+  ] },
+  { grupo: 'La hipoteca', campos: [
+    { k: 'tipo', t: 'Interés', tipo: 'pct', corto: 'el interés' },
+    { k: 'anios', t: 'Años', tipo: 'num', corto: 'los años' },
+    { k: 'endeudamiento', t: 'Parte del sueldo para cuotas', tipo: 'pct', corto: 'la parte del sueldo para cuotas' },
+    { k: 'retencion', t: 'Se guarda hasta el final', tipo: 'pct', fin: true, corto: 'lo que retiene el banco' },
+    { k: 'prestamoFirme', t: 'Lo que da en firme (oferta)', tipo: 'eur', corto: 'la oferta en firme' },
+    { k: 'bancoDice', t: 'Lo que te dijo de palabra', tipo: 'eur', corto: 'lo que dijo el banco' },
+  ] },
+  { grupo: 'La obra', campos: [
+    { k: 'subidaObra', t: 'Sube cada año que esperas', tipo: 'pct', corto: 'la subida de la obra' },
+    { k: 'tope', t: 'Tu tope', tipo: 'eur', fin: true, corto: 'tu tope' },
+  ] },
+];
+const CAMPO_PLAN = Object.fromEntries(CAMPOS_PLAN.flatMap(g => g.campos).map(c => [c.k, c]));
+CAMPO_PLAN.inicio = { k: 'inicio', tipo: 'mes', corto: 'cuándo empiezas' };
+
+const valorCampo = (c, v) => (v === null || v === undefined ? ''
+  : c.tipo === 'mes' ? textoMes(v)
+  : c.tipo === 'pct' ? (Math.round(v * 10000) / 100).toLocaleString('es-ES')
+  : c.tipo === 'eur' ? fmtN(v)
+  : String(v));
+/** Lo escrito en un campo, en su unidad: euros redondos, tanto por uno, 'AAAA-MM'; null si está vacío o no se entiende. */
+function leerCampo(c, texto) {
+  const t = String(texto ?? '').trim().replace(/\u2212/g, '-');
+  if (c.tipo === 'mes') return mesDe(t) === null ? null : t;
+  const n = numero(c.tipo === 'pct' ? t.replace(/[\s%]/g, '') : t.replace(/\./g, '').replace(/[\s€]/g, ''));
+  if (n === null) return null;
+  return c.tipo === 'pct' ? n / 100 : c.tipo === 'eur' ? Math.round(n) : n;
+}
+
+function planFormHTML(p) {
+  const f = finanzasDe(s);
+  const val = c => (c.fin ? f[c.k] : p[c.k]);
+  const marca = c => (p.porConfirmar.includes(c.k) ? 'por confirmar' : c.k === 'otrasHasta' && p.otrasHastaCalculado ? 'calculado' : '');
+  const campo = c => {
+    const m = marca(c);
+    const tipo = c.tipo === 'mes' ? 'type="month"' : `type="text" inputmode="${c.tipo === 'pct' ? 'decimal' : 'numeric'}"`;
+    return `<label${m ? ' class="por-confirmar"' : ''}><span>${esc(c.t)}${c.tipo === 'pct' ? ' (%)' : ''}${m ? ` <small>${m}</small>` : ''}</span>
+      <input ${tipo} ${c.fin ? 'data-fin' : 'data-plan'}="${c.k}" value="${esc(valorCampo(c, val(c)))}" placeholder="—"></label>`;
+  };
+  return `<div class="fin-plan" data-verify="fin-plan">
+    ${CAMPOS_PLAN.map(g => `<h3>${g.grupo}</h3><div class="fin-campos fin-campos2">${g.campos.map(campo).join('')}</div>
+      ${(g.marcas || []).map(m => `<label class="chk"><input type="checkbox" data-plan="${m.k}"${p[m.k] ? ' checked' : ''}> ${esc(m.t)}</label>`).join('')}`).join('')}
+    <p class="hint">Todo en euros de hoy: sin subidas de sueldo ni de precios, salvo la de la obra si la pones. «Por confirmar»:
+      una estimación pendiente de comprobar (con tu nómina, tus gastos o el banco); al cambiarla, deja de estarlo. Con una
+      oferta en firme, manda la oferta.</p>
+    <div class="btn-row"><button class="ghost mini" data-plan-apagar>Volver a las cifras a mano</button></div>
+  </div>`;
+}
+
+/**
+ * Si al final sobra, por qué no llega antes: el mes más justo va antes del final (lo
+ * que se guarda el banco lo suelta en el último mes).
+ */
+function justoHTML(c) {
+  if (!(c.final < 0)) return '';
+  let j = 0;
+  for (let i = 1; i < c.meses; i++) if (c.disponible[i] - c.pagado[i] < c.disponible[j] - c.pagado[j]) j = i;
+  const margen = c.disponible[j] - c.pagado[j];
+  if (j === c.meses - 1 || margen >= -c.final) return '';
+  return `<p class="hint" data-fin-justo="${c.plan.inicio + j}">Lo que sobra llega al final, cuando el banco suelta lo que se guarda
+    (el ${fmtN(c.retencion * 100)} %). El mes más justo es ${nombreMes(c.plan.inicio + j)} (${esc(faseDe(j).nombre.toLowerCase())}),
+    con ${fmtEur(margen)} de margen: por eso no llega antes.</p>`;
+}
+
+/** De dónde sale lo que presta el banco y qué cuota queda. */
+function cuotaTxt(p, c) {
+  const q = c.plan, cap = q.capacidad;
+  if (!cap.firme && !(p.netoMes > 0)) return 'Pon tu sueldo neto en «Tu plan» para saber lo que te presta el banco.';
+  const cuota = c.prestamo > 0 ? `una cuota de ${fmtEur(q.cuota)} al mes` : 'nada';
+  const parte = q.parteSueldo !== null && c.prestamo > 0 && (cap.firme || Math.abs(q.parteSueldo - p.endeudamiento) > 0.005)
+    ? `, el ${pctTxt(q.parteSueldo)} de tu sueldo${q.otrasDespues ? ' con el otro préstamo' : ''}` : '';
+  return cap.firme
+    ? `Lo que el banco te da por escrito: ${cuota}${parte}.`
+    : `El banco presta lo que cabe en el ${pctTxt(p.endeudamiento)} de tu sueldo neto${cap.otras ? `, menos los ${fmtEur(cap.otras)} al mes del otro préstamo` : ''}, al ${pctTxt(p.tipo)} y ${fmtN(p.anios)} años: ${cuota}${parte}.`;
+}
+
+function dineroPlanHTML(e, p) {
+  const { pm, I, fijado } = inicioPlan(p);
+  const c = calendarioActual = calendario(s, r, { inicio: I, plan: p });
+  const q = c.plan, cap = q.capacidad;
+  const estado = c.final > 0 ? 'mal' : 'ok';
+  const conf = p.porConfirmar.filter(k => CAMPO_PLAN[k]);
+  const distinto = p.bancoDice && !p.prestamoFirme && Math.abs(p.bancoDice - cap.capital) > 0.1 * p.bancoDice;
+  const peor = c.peor.importe > Math.max(0, c.final);
+  return `<div class="card dinero" data-verify="dinero" data-modo="plan">
+    <h2>Cómo lo pagas</h2>
+    <div class="fin-cuando">
+      ${pm !== null
+        ? `<p>Lo más pronto que llega: <b data-fin-pronto="${textoMes(pm)}">${nombreMes(pm)}</b>${pm > Math.max(mesDeFecha(), p.hoy) ? `, dentro de ${aniosMeses(pm - Math.max(mesDeFecha(), p.hoy))}` : ''}.</p>`
+        : `<p class="fin-mal" data-fin-pronto="">Con este plan, esta casa no llega en 20 años.</p>`}
+      <div class="fin-inicio">
+        <label>Empiezas (encargas el anteproyecto)<input type="month" data-plan="inicio" value="${textoMes(I)}"></label>
+        ${fijado && pm !== null && I !== pm ? '<button class="ghost mini" data-plan-pronto>Lo antes posible</button>' : ''}
+      </div>
+      <p class="hint">Firmas la hipoteca y empieza la obra en ${nombreMes(q.firma)}; acabas en ${nombreMes(q.fin)}.${fijado ? '' : ' Sin fecha puesta, se cuenta lo más pronto que llega.'}</p>
+    </div>
+    ${conf.length ? `<p class="hint fin-estim" data-fin-estim="${conf.length}">Con estimaciones por confirmar: ${conf.map(k => CAMPO_PLAN[k].corto).join(', ')}. Se cambian en «Tu plan».</p>` : ''}
+    <div class="filas">
+      ${fila(`Lo que cuesta (${esc(ESCENARIOS[e].nombre.toLowerCase())}${q.escala > 1.0005 ? `, con la obra un ${pctTxt(q.escala - 1)} más cara` : ''})`, fmtEur(c.total))}
+      ${fila('Lo ahorrado al empezar', fmtEur(q.ahorro))}
+      ${q.donacion ? fila('Lo que te dan', fmtEur(q.donacion)) : ''}
+      ${q.colchon ? fila('El colchón, que no se toca', `−${fmtEur(q.colchon)}`) : ''}
+      ${q.ahorroObra ? fila('Lo que ahorras durante la obra', fmtEur(q.ahorroObra)) : ''}
+      ${q.intereses ? fila('Intereses mientras dura la obra', `−${fmtEur(q.intereses)}`) : ''}
+      ${q.saldoCancelado ? fila('Cancelar el otro préstamo', `−${fmtEur(q.saldoCancelado)}`) : ''}
+      ${fila(`Te presta el banco${cap.firme ? ' (en firme)' : ''}`, `<span data-fin-prestamo="${c.prestamo}">${fmtEur(c.prestamo)}</span>`)}
+      ${fila(`<b>${c.final > 0 ? 'Te falta' : 'Te sobra'}</b>`, `<b class="fin-${estado}" data-fin-final="${c.final}">${fmtEur(Math.abs(c.final))}</b>`)}
+      ${c.sobreTope !== null ? fila(c.sobreTope > 0 ? 'Por encima de tu tope' : 'Por debajo de tu tope', fmtEur(Math.abs(c.sobreTope))) : ''}
+    </div>
+    <p class="hint">${cuotaTxt(p, c)}</p>
+    ${distinto ? `<p class="fin-peor" data-fin-banco="${p.bancoDice}">De palabra, un banco te habló de ${fmtEur(p.bancoDice)}; con tu sueldo salen ${fmtEur(cap.capital)}. Hasta tenerlo por escrito, cuenta con lo segundo: pide un estudio de viabilidad.</p>` : ''}
+    ${justoHTML(c)}
+    ${peor ? `<p class="fin-peor" data-fin-peor="${c.peor.importe}">En el peor momento, ${nombreMes(q.inicio + c.peor.mes)} (${esc(c.peor.fase.nombre.toLowerCase())}), te faltan <b>${fmtEur(c.peor.importe)}</b>${c.peor.mes >= MES_OBRA && c.retencion > 0 ? `: el banco se guarda el ${fmtN(c.retencion * 100)} % del préstamo hasta el final` : ': todavía no ha dado nada el banco'}.</p>` : ''}
+    ${c.pedido > c.totalObra ? `<p class="hint">El banco no presta más que la obra: de los ${fmtEur(c.pedido)} que cabrían, cuenta ${fmtEur(c.prestamo)}.</p>` : ''}
+    ${graficaPagos(c)}
+    <p class="hint">Antes de que el banco dé nada (proyecto, licencia, notaría y seguros) pagas ${fmtEur(c.antesDelBanco)} de lo tuyo. Fechas y repartos orientativos: anteproyecto y licencia, unos 8 meses; la obra, unos 12. El banco paga contra certificaciones de obra y, mientras dura, pagas solo los intereses de lo que ya ha dado.</p>
+    ${pagosMesHTML(c)}
+    ${perezoso('fin-anios', 'Si empiezas en enero de cada año')}
+    ${perezoso('fin-palancas', 'Qué lo acerca')}
+    ${perezoso('fin-casas', 'Cuándo llega cada distribución')}
+    <details class="exp" data-exp="fin-plan"${abierto('fin-plan')}><summary>Tu plan${conf.length ? ` · ${conf.length} por confirmar` : ''}</summary>${planFormHTML(p)}</details>
+  </div>`;
+}
+
+// Lo que tarda en calcularse va en desplegables que se rellenan al abrirlos.
+const perezoso = (id, titulo) => `<details class="exp" data-exp="${id}"${abierto(id)}><summary>${titulo}</summary>
+  <div class="fin-mas" data-perezoso="${id}">${expAbiertos.has(id) ? PEREZOSOS[id]() : ''}</div></details>`;
+const PEREZOSOS = {
+  'fin-anios': () => {
+    const p = planDe(s);
+    if (!p) return '';
+    const xs = plCalc('anios', () => porAnios(s, r, { plan: p }));
+    return `<div class="fin-tabla" data-verify="fin-anios">
+      <div class="ft-cab"><span>Si empiezas en</span><span>Puedes gastar</span><span>Cuesta</span></div>
+      ${xs.map(x => `<div class="ft-l${x.sobre >= x.coste ? ' ok' : ''}" data-mes="${textoMes(x.mes)}"><span>${nombreMes(x.mes)}</span><span>${fmtEur(x.sobre)}</span><span>${fmtEur(x.coste)}</span></div>`).join('')}
+    </div>
+    <p class="hint">Lo que puedes gastar, todo incluido, para que llegue el dinero todos los meses: lo tuyo de entonces y lo que te prestaría
+      el banco. ${p.subidaObra ? `La casa sube un ${pctTxt(p.subidaObra)} cada año.` : 'La casa cuesta lo mismo cada año: no has puesto subida de la obra.'}</p>`;
+  },
+  'fin-palancas': () => {
+    const p = planDe(s);
+    if (!p) return '';
+    const { pm, I } = inicioPlan(p);
+    const xs = plCalc(`palancas${I}`, () => palancas(s, r, I));
+    const sobre = plCalc(`sobre${I}`, () => sobreEn(s, r, I, { plan: p }));
+    const orden = [...xs].sort((a, b) => (a.mes ?? Infinity) - (b.mes ?? Infinity));
+    return `<ul class="fin-palancas" data-verify="fin-palancas">${orden.map(x => {
+      const d = x.mes !== null && pm !== null ? x.mes - pm : null;
+      const cuando = x.mes === null ? 'No llega en 20 años'
+        : `Llega en ${nombreMes(x.mes)}${d ? ` (${aniosMeses(Math.abs(d))} ${d < 0 ? 'antes' : 'después'})` : pm === null ? '' : ' (igual)'}`;
+      const dif = x.sobre === null ? 0 : x.sobre - sobre;
+      const gasta = x.sobre === null ? '' : ` · empezando en ${nombreMes(I)}, puedes gastar ${fmtEur(x.sobre)}${dif ? ` (${dif > 0 ? '+' : '−'}${fmtEur(Math.abs(dif))})` : ''}`;
+      return `<li data-palanca="${x.id}" data-mes="${x.mes === null ? '' : textoMes(x.mes)}"><b>${esc(x.texto)}</b><span>${cuando}${gasta}</span></li>`;
+    }).join('')}</ul>
+    <p class="hint">Cada una sola, sobre tu plan. Empezando en ${nombreMes(I)}, ahora puedes gastar ${fmtEur(sobre)}.</p>`;
+  },
+  'fin-casas': () => {
+    const p = planDe(s);
+    if (!p) return '';
+    if (!s.supuestos.superficiesDelPlano) return '<p class="hint">Las superficies van a mano (Obra › Partidas): todas las distribuciones cuestan lo mismo.</p>';
+    const e = esc_();
+    const casas = [{ nombre: nombreDe(s.plano), usa: true, rr: r, pm: inicioPlan(p).pm },
+      ...distribucionesDe(s).map(d => {
+        const rr = presupuesto({ ...s, plano: d.plano });
+        return { nombre: d.nombre, rr, pm: primerMes(s, rr, { plan: p }) };
+      })];
+    return `<ul class="fin-casas" data-verify="fin-casas">${casas.map(x => `<li${x.usa ? ' class="usa"' : ''}>
+      <span>${esc(x.nombre)}${x.usa ? ' · la que usas' : ''}</span>
+      <span><b>${fmtEur(x.rr.resumen[e].total)}</b> · ${x.pm === null ? '<span class="fin-mal">no llega en 20 años</span>' : `llega en ${nombreMes(x.pm)}`}</span></li>`).join('')}</ul>
+    <p class="hint">Cada una con las calidades de ahora (${esc(ESCENARIOS[e].nombre.toLowerCase())}) y lo más pronto que llega con tu plan. Para
+      ver otra (sin sótano, más pequeña…), guárdala en Bocetos.</p>`;
+  },
+};
 
 function pintarResumen() {
   recordarAbiertos($('#resumen'));
@@ -429,9 +665,24 @@ function pintarResumen() {
     </div>`;
 }
 
+// El plan de dinero: crearlo, usarlo o dejarlo, y empezar lo antes posible.
+function cambiarPlan(cambio) {
+  const g = { ...(s.finanzas?.plan || {}), ...cambio };
+  for (const [k, v] of Object.entries(g)) if (v === undefined) delete g[k];
+  s.finanzas = { ...(s.finanzas || {}), plan: g };
+  recalcular(); pintarResumen();
+}
 $('#resumen').addEventListener('click', ev => {
   const bo = ev.target.closest('[data-oferta] [data-v]');
   if (bo) { ofertaVista = +bo.dataset.v; pintarResumen(); return; }
+  if (ev.target.closest('[data-plan-crear]')) {
+    expAbiertos.add('fin-plan');
+    cambiarPlan({ hoy: textoMes(mesDeFecha()), ahorroHoy: finanzasDe(s).propios || 0 });
+    return;
+  }
+  if (ev.target.closest('[data-plan-usar]')) { cambiarPlan({ activo: undefined }); return; }
+  if (ev.target.closest('[data-plan-apagar]')) { cambiarPlan({ activo: false }); return; }
+  if (ev.target.closest('[data-plan-pronto]')) { cambiarPlan({ inicio: undefined }); return; }
   if (ev.target.id === 'sync-conectar') {
     const repo = $('#sync-repo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '');
     const token = $('#sync-token').value.trim();
@@ -466,10 +717,22 @@ $('#resumen').addEventListener('click', ev => {
 $('#resumen').addEventListener('change', async ev => {
   const fin = ev.target.closest('[data-fin]');
   if (fin) {
-    const v = numero(String(fin.value).replace(/\./g, '').replace(/\s|€/g, ''));
     const k = fin.dataset.fin;
+    const v = leerCampo(CAMPO_PLAN[k] || { tipo: 'eur' }, fin.value);
     s.finanzas = { ...(s.finanzas || {}) };
-    if (v === null || v < 0) delete s.finanzas[k]; else s.finanzas[k] = Math.round(v);
+    if (v === null || v < 0) delete s.finanzas[k]; else s.finanzas[k] = v;
+    recalcular(); pintarResumen();
+    return;
+  }
+  const pl = ev.target.closest('[data-plan]');
+  if (pl) {
+    const k = pl.dataset.plan;
+    const g = { ...(s.finanzas?.plan || {}) };
+    const v = pl.type === 'checkbox' ? pl.checked : leerCampo(CAMPO_PLAN[k], pl.value);
+    if (v === null) delete g[k]; else g[k] = v;
+    // lo que cambias tú deja de ser una estimación
+    if (Array.isArray(g.porConfirmar)) g.porConfirmar = g.porConfirmar.filter(x => x !== k);
+    s.finanzas = { ...(s.finanzas || {}), plan: g };
     recalcular(); pintarResumen();
     return;
   }
@@ -499,7 +762,7 @@ function tocarGrafica(ev) {
   const fase = FASES.find(f => i >= f.desde && i < f.desde + f.meses) || FASES[FASES.length - 1];
   tip.hidden = false;
   tip.dataset.mes = i;
-  tip.innerHTML = `<b>${i ? `Mes ${i}` : 'Hoy'} · ${esc(fase.nombre)}</b>
+  tip.innerHTML = `<b>${mesDePago(c, i)} · ${esc(fase.nombre)}</b>
     <span><i class="k-pagado"></i>Pagado: ${fmtEur(c.pagado[i])}</span>
     <span><i class="k-tienes"></i>Tienes: ${fmtEur(c.disponible[i])}</span>
     ${c.falta[i] > 0 ? `<span><i class="k-falta"></i>Te falta: ${fmtEur(c.falta[i])}</span>` : ''}`;
@@ -508,6 +771,16 @@ function tocarGrafica(ev) {
 }
 $('#resumen').addEventListener('pointermove', tocarGrafica);
 $('#resumen').addEventListener('pointerdown', tocarGrafica);
+// Los desplegables del plan que tardan en calcularse se rellenan al abrirlos (el
+// «toggle» no sube: se escucha al bajar).
+$('#resumen').addEventListener('toggle', ev => {
+  const d = ev.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.open) return;
+  const caja = d.querySelector(':scope > [data-perezoso]');
+  if (!caja || caja.childElementCount) return;
+  caja.innerHTML = '<p class="hint">Calculando…</p>';
+  setTimeout(() => { if (caja.isConnected) caja.innerHTML = PEREZOSOS[caja.dataset.perezoso]?.() ?? ''; }, 20);
+}, true);
 
 // ══════════════════ CALIDADES ══════════════════
 const subObra = () => `<div class="seg seg-sub">${[['calidades', 'Calidades'], ['presupuesto', 'Partidas'], ['materiales', 'Materiales'], ['mantenimiento', 'Mantenimiento']].map(([v, t]) =>
